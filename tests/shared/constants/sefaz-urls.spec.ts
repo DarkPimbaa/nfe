@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getEventoUrl,
+  getInutilizacaoUrl,
   getSefazUrl,
   ibgeToUf,
   UF_AUTORIZADOR
@@ -62,6 +63,34 @@ describe('sefaz-urls', () => {
       assert.equal(
         getEventoUrl('GO', 'homologacao', '65'),
         'https://homolog.sefaz.go.gov.br/nfe/services/NFeRecepcaoEvento4'
+      );
+    });
+  });
+
+  describe('getInutilizacaoUrl', () => {
+    it('NFC-e (65) de UF via SVRS usa a Inutilizacao da NFC-e, não a da NF-e', () => {
+      // Regressão: inutilizar NFC-e no webservice da NF-e (55) → cStat 450.
+      assert.equal(
+        getInutilizacaoUrl('AL', 'homologacao', '65'),
+        'https://nfce-homologacao.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx'
+      );
+      assert.equal(
+        getInutilizacaoUrl('AL', 'producao', '65'),
+        'https://nfce.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx'
+      );
+    });
+
+    it('NF-e (55) continua na Inutilizacao da NF-e', () => {
+      assert.equal(
+        getInutilizacaoUrl('AL', 'homologacao', '55'),
+        'https://nfe-homologacao.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx'
+      );
+    });
+
+    it('NFC-e (65) de GO cai no endpoint compartilhado (sem host próprio)', () => {
+      assert.equal(
+        getInutilizacaoUrl('GO', 'homologacao', '65'),
+        'https://homolog.sefaz.go.gov.br/nfe/services/NFeInutilizacao4'
       );
     });
   });

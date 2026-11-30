@@ -4,7 +4,7 @@ import { XmlSigner } from '@nfe/contracts/XmlSigner';
 import { NFeEnvironment } from '@nfe/core/types';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
-import { getSefazUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
+import { getInutilizacaoUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
 import { UF_CODES } from '@nfe/shared/constants/ibge-codes';
 import { extractSoapBody } from '@nfe/infra/sefaz/soap';
 import {
@@ -69,7 +69,7 @@ export class InutilizaNFeUseCase {
     const envelope = wrapInutilizacaoSoapEnvelope(signedXml);
 
     const sefazEnv = toSefazEnv(environment);
-    const url = getSefazUrl(input.uf, sefazEnv, 'NFeInutilizacao');
+    const url = getInutilizacaoUrl(input.uf, sefazEnv, input.modelo ?? '55');
 
     const response = await transport.send({
       url,
