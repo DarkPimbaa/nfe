@@ -518,9 +518,12 @@ export function getInutilizacaoUrl(
   modelo: string
 ): string {
   if (modelo === '65') {
-    const autorizador = UF_AUTORIZADOR[uf];
+    // Autorizador da NFC-e (mod65) — NÃO o da NF-e: BA/PE emitem 65
+    // via SVRS e MA também; usar UF_AUTORIZADOR aqui mandava o
+    // evento p/ o webservice 55 (rejeição 450 em produção).
+    const autorizador = UF_AUTORIZADOR_NFCE[uf];
     const nfceInut = autorizador
-      ? AUTORIZADOR_URLS[autorizador]?.[environment]?.NFCeInutilizacao
+      ? AUTORIZADOR_URLS[autorizador as Autorizador]?.[environment]?.NFCeInutilizacao
       : undefined;
     if (nfceInut) return nfceInut;
   }
@@ -533,9 +536,12 @@ export function getEventoUrl(
   modelo: string
 ): string {
   if (modelo === '65') {
-    const autorizador = UF_AUTORIZADOR[uf];
+    // Autorizador da NFC-e (mod65) — NÃO o da NF-e: BA/PE emitem 65
+    // via SVRS e MA também; usar UF_AUTORIZADOR aqui mandava o
+    // evento p/ o webservice 55 (rejeição 450 em produção).
+    const autorizador = UF_AUTORIZADOR_NFCE[uf];
     const nfceEvento = autorizador
-      ? AUTORIZADOR_URLS[autorizador]?.[environment]?.NFCeRecepcaoEvento
+      ? AUTORIZADOR_URLS[autorizador as Autorizador]?.[environment]?.NFCeRecepcaoEvento
       : undefined;
     if (nfceEvento) return nfceEvento;
   }

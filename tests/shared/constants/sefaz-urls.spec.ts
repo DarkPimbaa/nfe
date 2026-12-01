@@ -65,6 +65,30 @@ describe('sefaz-urls', () => {
         'https://homolog.sefaz.go.gov.br/nfe/services/NFeRecepcaoEvento4'
       );
     });
+
+    it('NFC-e (65) de BA/PE/MA usa o SVRS (autorizador mod65), não o autorizador mod55', () => {
+      // Regressão produção: getEventoUrl usava UF_AUTORIZADOR (mod55:
+      // BA→BA, PE→PE, MA→SVAN — nenhum com NFCeRecepcaoEvento) e o
+      // cancelamento da NFC-e caía no webservice 55 → cStat 450.
+      // No mod65 (UF_AUTORIZADOR_NFCE), as três emitem via SVRS.
+      for (const uf of ['BA', 'PE', 'MA']) {
+        assert.equal(
+          getEventoUrl(uf, 'producao', '65'),
+          'https://nfce.svrs.rs.gov.br/ws/recepcaoevento/recepcaoevento4.asmx',
+          uf
+        );
+        assert.equal(
+          getInutilizacaoUrl(uf, 'producao', '65'),
+          'https://nfce.svrs.rs.gov.br/ws/nfeinutilizacao/nfeinutilizacao4.asmx',
+          uf
+        );
+      }
+      // E o 55 dessas UFs segue no autorizador da NF-e:
+      assert.equal(
+        getEventoUrl('BA', 'producao', '55'),
+        'https://nfe.sefaz.ba.gov.br/webservices/NFeRecepcaoEvento4/NFeRecepcaoEvento4.asmx'
+      );
+    });
   });
 
   describe('getInutilizacaoUrl', () => {
