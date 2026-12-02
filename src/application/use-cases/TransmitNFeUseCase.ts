@@ -9,7 +9,7 @@ import { errosDevolucao } from '@nfe/domain/devolucao-regras';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { TransmitResult, NFeEnvironment } from '@nfe/core/types';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
-import { getSefazUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
+import { getAutorizacaoUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
 import { buildNFCeQRCodeUrl, buildInfNFeSupl } from '@nfe/shared/helpers/nfce-qrcode';
 import { getNFCeQRCodeUrl, getNFCeConsultaUrl } from '@nfe/shared/constants/nfce-urls';
 import {
@@ -69,8 +69,7 @@ export class TransmitNFeUseCase {
     let signedXml = xmlSigner.sign(xml, cert);
 
     const sefazEnv = toSefazEnv(environment);
-    const service = modelo === '65' ? 'NFCeAutorizacao' : 'NFeAutorizacao';
-    const url = getSefazUrl(uf, sefazEnv, service);
+    const url = getAutorizacaoUrl(uf, sefazEnv, modelo);
 
     // NFC-e: insere infNFeSupl ANTES do envio (apos Signature, antes de </NFe>)
     if (modelo === '65' && cIdToken && csc) {

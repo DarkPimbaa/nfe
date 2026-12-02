@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getAutorizacaoUrl,
   getConsultaProtocoloUrl,
   getEventoUrl,
   getInutilizacaoUrl,
@@ -116,6 +117,32 @@ describe('sefaz-urls', () => {
       assert.equal(
         getInutilizacaoUrl('GO', 'homologacao', '65'),
         'https://homolog.sefaz.go.gov.br/nfe/services/NFeInutilizacao4'
+      );
+    });
+  });
+
+  describe('getAutorizacaoUrl', () => {
+    it('NFC-e (65) de BA/PE/MA autoriza no SVRS (autorizador mod65)', () => {
+      // Regressão: TransmitNFeUseCase buscava NFCeAutorizacao pelo
+      // autorizador mod55 (BA/PE/MA sem o serviço) e a EMISSÃO da
+      // NFC-e nem saía nessas UFs — mesmo bug de mapa do evento.
+      for (const uf of ['BA', 'PE', 'MA']) {
+        assert.equal(
+          getAutorizacaoUrl(uf, 'producao', '65'),
+          'https://nfce.svrs.rs.gov.br/ws/NfeAutorizacao/NFeAutorizacao4.asmx',
+          uf
+        );
+      }
+      assert.equal(
+        getAutorizacaoUrl('SP', 'producao', '65'),
+        'https://nfce.fazenda.sp.gov.br/ws/NFeAutorizacao4.asmx'
+      );
+    });
+
+    it('NF-e (55) continua no autorizador da NF-e', () => {
+      assert.equal(
+        getAutorizacaoUrl('BA', 'producao', '55'),
+        'https://nfe.sefaz.ba.gov.br/webservices/NFeAutorizacao4/NFeAutorizacao4.asmx'
       );
     });
   });

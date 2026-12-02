@@ -499,6 +499,27 @@ export function getSefazUrl(
 }
 
 /**
+ * URL de AUTORIZAÇÃO conforme o MODELO. NFC-e (65) autoriza no
+ * autorizador mod65 (BA/PE/MA via SVRS) — buscar NFCeAutorizacao
+ * pelo autorizador mod55 quebrava a EMISSÃO nessas UFs ("Servico
+ * NFCeAutorizacao nao configurado"), mesmo bug de mapa do evento.
+ */
+export function getAutorizacaoUrl(
+  uf: string,
+  environment: SefazEnvironment,
+  modelo: string
+): string {
+  if (modelo === '65') {
+    const autorizador = UF_AUTORIZADOR_NFCE[uf];
+    const nfceAutorizacao = autorizador
+      ? AUTORIZADOR_URLS[autorizador as Autorizador]?.[environment]?.NFCeAutorizacao
+      : undefined;
+    if (nfceAutorizacao) return nfceAutorizacao;
+  }
+  return getSefazUrl(uf, environment, modelo === '65' ? 'NFCeAutorizacao' : 'NFeAutorizacao');
+}
+
+/**
  * URL da consulta de protocolo conforme o MODELO do documento.
  * NFC-e (65) consulta no servico de consulta da NFC-e (autorizador
  * mod65) — consultar chave 65 no NFeConsultaProtocolo (55) retorna
