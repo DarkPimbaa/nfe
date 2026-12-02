@@ -4,7 +4,7 @@ import { ConsultResult, NFeEnvironment } from '@nfe/core/types';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
 import {
-  getSefazUrl,
+  getConsultaProtocoloUrl,
   ibgeToUf,
   SefazEnvironment
 } from '@nfe/shared/constants/sefaz-urls';
@@ -36,7 +36,8 @@ export class ConsultProtocolUseCase {
     const sefazEnv = toSefazEnv(environment);
     const tpAmb: '1' | '2' = environment === 'production' ? '1' : '2';
 
-    const url = getSefazUrl(uf, sefazEnv, 'NFeConsultaProtocolo');
+    const modelo = chaveAcesso.substring(20, 22);
+    const url = getConsultaProtocoloUrl(uf, sefazEnv, modelo);
     const envelope = buildConsultaEnvelope(chaveAcesso, tpAmb);
 
     const cert = await certificate.load();

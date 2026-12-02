@@ -499,6 +499,27 @@ export function getSefazUrl(
 }
 
 /**
+ * URL da consulta de protocolo conforme o MODELO do documento.
+ * NFC-e (65) consulta no servico de consulta da NFC-e (autorizador
+ * mod65) — consultar chave 65 no NFeConsultaProtocolo (55) retorna
+ * cStat 450 e matava, p.ex., a conciliação pré-cancelamento.
+ */
+export function getConsultaProtocoloUrl(
+  uf: string,
+  environment: SefazEnvironment,
+  modelo: string
+): string {
+  if (modelo === '65') {
+    const autorizador = UF_AUTORIZADOR_NFCE[uf];
+    const nfceConsulta = autorizador
+      ? AUTORIZADOR_URLS[autorizador as Autorizador]?.[environment]?.NFCeConsultaProtocolo
+      : undefined;
+    if (nfceConsulta) return nfceConsulta;
+  }
+  return getSefazUrl(uf, environment, 'NFeConsultaProtocolo');
+}
+
+/**
  * Retorna a URL do webservice de RecepcaoEvento (cancelamento, CCe, manifestacao)
  * para a UF/ambiente, escolhendo o endpoint correto conforme o modelo do documento.
  *

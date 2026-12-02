@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getConsultaProtocoloUrl,
   getEventoUrl,
   getInutilizacaoUrl,
   getSefazUrl,
@@ -115,6 +116,29 @@ describe('sefaz-urls', () => {
       assert.equal(
         getInutilizacaoUrl('GO', 'homologacao', '65'),
         'https://homolog.sefaz.go.gov.br/nfe/services/NFeInutilizacao4'
+      );
+    });
+  });
+
+  describe('getConsultaProtocoloUrl', () => {
+    it('NFC-e (65) consulta no servico de consulta da NFC-e, não no da NF-e', () => {
+      // Regressão (produção + homolog): consultarProtocolo de chave
+      // 65 no NFeConsultaProtocolo (55) → cStat 450 e o cancelamento
+      // morria ANTES do evento (conciliação do cancelarVenda).
+      assert.equal(
+        getConsultaProtocoloUrl('AL', 'homologacao', '65'),
+        'https://nfce-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx'
+      );
+      assert.equal(
+        getConsultaProtocoloUrl('BA', 'producao', '65'),
+        'https://nfce.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx'
+      );
+    });
+
+    it('NF-e (55) continua na consulta da NF-e', () => {
+      assert.equal(
+        getConsultaProtocoloUrl('AL', 'homologacao', '55'),
+        'https://nfe-homologacao.svrs.rs.gov.br/ws/NfeConsulta/NfeConsulta4.asmx'
       );
     });
   });
