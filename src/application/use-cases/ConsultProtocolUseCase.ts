@@ -57,7 +57,8 @@ export class ConsultProtocolUseCase {
         codigoStatus: result.cStat,
         motivo: result.xMotivo,
         protocolo: result.nProt,
-        dataAutorizacao: result.dhRecbto ? new Date(result.dhRecbto) : undefined
+        dataAutorizacao: result.dhRecbto ? new Date(result.dhRecbto) : undefined,
+        xmlProtocolo: result.xmlProtocolo
       };
     }
 

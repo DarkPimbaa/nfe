@@ -121,6 +121,8 @@ export type ConsultaResult = {
   readonly xMotivo: string;
   readonly nProt?: string;
   readonly dhRecbto?: string;
+  /** Bloco <protNFe> completo (p/ montar o nfeProc em conciliações). */
+  readonly xmlProtocolo?: string;
 };
 
 /**
@@ -128,7 +130,7 @@ export type ConsultaResult = {
  * Extrai campos do <retConsSitNFe>.
  */
 export function parseConsultaResponse(body: string): ConsultaResult {
-  const protNFe = body.match(/<protNFe[^>]*>([\s\S]*?)<\/protNFe>/);
+  const protNFe = body.match(/(<protNFe[^>]*>[\s\S]*?<\/protNFe>)/);
 
   const source = protNFe ? protNFe[1] : body;
   const cStat = extractTag(source, 'cStat');
@@ -140,7 +142,8 @@ export function parseConsultaResponse(body: string): ConsultaResult {
     cStat,
     xMotivo: extractTag(source, 'xMotivo') ?? 'Motivo desconhecido',
     nProt: extractTag(source, 'nProt') ?? undefined,
-    dhRecbto: extractTag(source, 'dhRecbto') ?? undefined
+    dhRecbto: extractTag(source, 'dhRecbto') ?? undefined,
+    xmlProtocolo: protNFe ? protNFe[1] : undefined
   };
 }
 

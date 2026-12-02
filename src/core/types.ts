@@ -30,4 +30,6 @@ export type ConsultResult = {
   readonly motivo: string;
   readonly protocolo?: string;
   readonly dataAutorizacao?: Date;
+  /** Bloco <protNFe> da SEFAZ (p/ montar o nfeProc em conciliações). */
+  readonly xmlProtocolo?: string;
 };
