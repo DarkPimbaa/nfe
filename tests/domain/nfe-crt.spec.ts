@@ -120,14 +120,32 @@ describe('CRT x CST/CSOSN (590/591/782) + MEI', () => {
     assert.deepEqual(errosCRT(baseNFe({ crt: 2, icms: { cst: '00' } })), []);
   });
 
+  it('furos: CST + CSOSN juntos trava; sem nenhum trava', () => {
+    const ambos = errosCRT(baseNFe({ crt: 4, icms: { cst: '00', csosn: '102' } }));
+    assert.equal(ambos.length, 1);
+    assert.ok(ambos[0].includes('590/591'));
+    const nenhum4 = errosCRT(baseNFe({ crt: 4, icms: {} }));
+    assert.equal(nenhum4.length, 1);
+    assert.ok(nenhum4[0].includes('590'));
+    const nenhum3 = errosCRT(baseNFe({ crt: 3, icms: {} }));
+    assert.equal(nenhum3.length, 1);
+    assert.ok(nenhum3[0].includes('591'));
+  });
+
+  it('excecao monofasica: CRT 1/4 + CST 02/61 passa (N12-20)', () => {
+    assert.deepEqual(errosCRT(baseNFe({ crt: 1, icms: { cst: '02' } })), []);
+    assert.deepEqual(errosCRT(baseNFe({ crt: 4, icms: { cst: '61' } })), []);
+  });
+
   it('nfeSchema reprova CRT 4 + CST (Zod)', () => {
     const r = nfeSchema.safeParse(baseNFe({ crt: 4, icms: { cst: '00' } }));
     assert.equal(r.success, false);
   });
 
-  it('regra IBS/CBS do CRT 4 declara fonte (sem heranca silenciosa)', () => {
+  it('regra IBS/CBS do CRT 4 declara fonte e vigencia nao confirmada', () => {
     assert.ok(REGRA_IBS_CBS_CRT4.fonte.join(' ').includes('2026.005'));
-    assert.ok(REGRA_IBS_CBS_CRT4.obrigatoriedade.includes('04/01/2027'));
+    assert.ok(REGRA_IBS_CBS_CRT4.obrigatoriedade.includes('NAO CONFIRMADA'));
+    assert.ok(REGRA_IBS_CBS_CRT4.fonte.join(' ').includes('7/2026'));
   });
 
   it('xml com CRT 4 + CSOSN gera <CRT>4</CRT> (55 e 65)', () => {

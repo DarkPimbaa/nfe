@@ -4,6 +4,7 @@ import { CertificateProvider } from '@nfe/contracts/CertificateProvider';
 import { SefazTransport } from '@nfe/contracts/SefazTransport';
 import { NFeProps } from '@nfe/domain/entities/NFe';
 import { errosCClassTrib } from '@nfe/domain/cclasstrib';
+import { errosCRT } from '@nfe/domain/crt-regras';
 import { errosNFCe } from '@nfe/domain/nfce-regras';
 import { errosDevolucao } from '@nfe/domain/devolucao-regras';
 import { NFeError } from '@nfe/shared/errors/NFeError';
@@ -50,6 +51,7 @@ export class TransmitNFeUseCase {
   async execute(nfe: NFeProps): Promise<TransmitResult> {
     this.validateCreditoDebito(nfe);
     this.validateDevolucao(nfe);
+    this.validateCRT(nfe);
     this.validateClassificacao(nfe);
     this.validateNFCe(nfe);
 
@@ -148,6 +150,17 @@ export class TransmitNFeUseCase {
    */
   private validateDevolucao(nfe: NFeProps): void {
     const erros = errosDevolucao(nfe);
+    if (erros.length > 0) {
+      throw new NFeError(erros.join('; '));
+    }
+  }
+
+  /**
+   * CRT x CST/CSOSN (N12-20/N12a-10, Rej. 590/591) + MEI (NT 2024.001, Rej. 782).
+   * Falha rapido antes de montar o XML, assinar ou transmitir.
+   */
+  private validateCRT(nfe: NFeProps): void {
+    const erros = errosCRT(nfe);
     if (erros.length > 0) {
       throw new NFeError(erros.join('; '));
     }
