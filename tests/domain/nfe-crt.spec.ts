@@ -142,10 +142,26 @@ describe('CRT x CST/CSOSN (590/591/782) + MEI', () => {
     assert.equal(r.success, false);
   });
 
-  it('regra IBS/CBS do CRT 4 declara fonte e vigencia nao confirmada', () => {
+  it('regra IBS/CBS do CRT 4: MEI nao informa IBSCBS (NT 2026.005, vigencia confirmada)', () => {
     assert.ok(REGRA_IBS_CBS_CRT4.fonte.join(' ').includes('2026.005'));
-    assert.ok(REGRA_IBS_CBS_CRT4.obrigatoriedade.includes('NAO CONFIRMADA'));
+    assert.ok(REGRA_IBS_CBS_CRT4.obrigatoriedade.includes('CONFIRMADA'));
     assert.ok(REGRA_IBS_CBS_CRT4.fonte.join(' ').includes('7/2026'));
+  });
+
+  it('CRT 4 + ibsCbs trava (NT 2026.005: MEI nao informa IBSCBS)', () => {
+    const comIbs = baseNFe({ crt: 4, icms: { csosn: '102' } }) as unknown as Record<string, unknown>;
+    (comIbs['produtos'] as Record<string, unknown>[])[0]['ibsCbs'] = {
+      cst: '000',
+      cClassTrib: '000001',
+      ibsUf: { aliquota: 0.1 },
+      ibsMun: { aliquota: 0 },
+      cbs: { aliquota: 0.9 }
+    };
+    const erros = errosCRT(comIbs as never);
+    assert.equal(erros.length, 1);
+    assert.ok(erros[0].includes('2026.005'));
+    const r = nfeSchema.safeParse(comIbs);
+    assert.equal(r.success, false);
   });
 
   it('xml com CRT 4 + CSOSN gera <CRT>4</CRT> (55 e 65)', () => {

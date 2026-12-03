@@ -17,13 +17,13 @@ import type { NFeProps } from './entities/NFe';
  *     500 fica de fora do MEI; 101/201/202/203/900 vedados na 65.
  * - Rej. 481 (MOC 7.0, facultativa): CRT da nota diverge do cadastro da
  *   SEFAZ. So a SEFAZ sabe — aqui so traduzimos para linguagem leiga.
- * - IBS/CBS no CRT 4: mesma tabela do Simples — IT 2025.002 v1.71
- *   (Ato Tecnico Conjunto n. 10/2026), NT 2025.002 RTC, NT 2026.005
- *   (Simples Nacional RTC) + Ato Conjunto RFB/CGIBS n. 4/2026 alterado
- *   pelo n. 7/2026. VIGENCIA NAO CONFIRMADA para merge: o cronograma
- *   migrou de 04/01/2027 (NT 2025.002) para 01/01/2027 (NFS-e servicos)
- *   e 01/03/2027 (demais DF-e, incl. NF-e/NFC-e do Simples/MEI).
- *   Confirmar NT 2026.005 definitiva + Ato 4/7 antes do merge.
+ * - IBS/CBS no CRT 4: MEI NAO informa o grupo IBSCBS — NT 2026.005 v1.00/v1.01
+ *   (DICAS, prod. 14/12/2026 pelo Ato Tecnico Conjunto n. 13/2026), nem
+ *   tpRegimeIBSCBS/cAtivSN. Simples CRT 1/2 informa gTribSN (unificado) ou
+ *   gIBSCBS (regime regular) + cAtivSN. Calendario confirmado pelo
+ *   cronograma RFB 19/11/2026 (Ato 4/2026 alt. pelo 7/2026): NFS-e Simples
+ *   01/01/2027, NF-e/NFC-e e demais DF-e do Simples 01/03/2027; CRT 3 desde
+ *   2026. VIGENCIA CONFIRMADA para merge.
  */
 
 /** CST monofasicos que excepcionam a Rej. 590 (N12-20, NT 2024.001 v1.20). */
@@ -47,19 +47,20 @@ export const CSOSN_PERMITIDOS_MEI_NFCE: ReadonlySet<string> = new Set(['102', '3
 
 /**
  * Regra IBS/CBS do CRT 4 declarada (nao herdar do Simples em silencio).
- * VIGENCIA NAO CONFIRMADA — ver NT 2026.005 + Ato Conjunto 4/7 antes do merge.
+ * VIGENCIA CONFIRMADA — NT 2026.005 v1.01 + Ato 4/7 + cronograma RFB 19/11/2026.
  */
 export const REGRA_IBS_CBS_CRT4 = {
   fonte: [
     'IT 2025.002 v1.71 (tabela cClassTrib, Ato Tecnico Conjunto n. 10/2026)',
     'NT 2025.002 RTC (grupo IBSCBS)',
-    'NT 2026.005 v1.00/v1.01 (Simples Nacional RTC, prod. 14/12/2026)',
-    'Ato Conjunto RFB/CGIBS n. 4/2026 alterado pelo n. 7/2026 (01/01/2027 NFS-e, 01/03/2027 demais DF-e)'
+    'NT 2026.005 v1.00/v1.01 (Simples Nacional RTC, prod. 14/12/2026 pelo Ato Tecnico Conjunto n. 13/2026)',
+    'Ato Conjunto RFB/CGIBS n. 4/2026 alterado pelo n. 7/2026 + cronograma RFB 19/11/2026 (NFS-e Simples 01/01/2027, NF-e/NFC-e Simples 01/03/2027)',
+    'NT 2026.005 DICAS: MEI (CRT 4) nao informa IBSCBS nem tpRegimeIBSCBS/cAtivSN'
   ],
-  tabela: 'mesma do Simples Nacional (18 CSTs, 173 codigos)',
-  obrigatoriedade: 'NAO CONFIRMADA — confirmar NT 2026.005 + Ato 4/7 (jan/mar 2027 para CRT 1/2/4; CRT 3 desde 2026)',
+  tabela: 'Simples CRT 1/2: gTribSN (unificado) ou gIBSCBS (regime regular) + cAtivSN; MEI CRT 4: nao informa IBSCBS',
+  obrigatoriedade: 'CONFIRMADA: Simples NF-e/NFC-e 01/03/2027, NFS-e 01/01/2027; CRT 3 desde 2026; MEI nunca informa IBSCBS',
   observacao:
-    'MEI segue a mesma tabela cClassTrib do Simples. A validacao de CST x cClassTrib x modelo continua em errosCClassTrib; aqui so declaramos a fonte.'
+    'MEI (CRT 4) nao informa IBSCBS/tpRegimeIBSCBS/cAtivSN (NT 2026.005 DICAS). Simples CRT 1/2 usa gTribSN ou gIBSCBS + cAtivSN; a validacao de CST x cClassTrib x modelo continua em errosCClassTrib.'
 } as const;
 
 /**
@@ -101,6 +102,13 @@ export function errosCRT(nfe: NFeProps): string[] {
         );
       }
       return;
+    }
+
+    // NT 2026.005 DICAS: MEI (CRT 4) nao informa o grupo IBSCBS.
+    if (crt === 4 && prod.ibsCbs !== undefined) {
+      erros.push(
+        `${rotulo}: MEI (CRT 4) nao informa o grupo IBSCBS (nem tpRegimeIBSCBS/cAtivSN). Remova o ibsCbs do item e confira com seu contador (NT 2026.005)`
+      );
     }
 
     // CRT 1 (Simples) e 4 (MEI) usam CSOSN; CRT 2 (excesso) e 3 (Normal) usam CST.
