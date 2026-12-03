@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { errosCClassTrib } from '../cclasstrib';
+import { errosCRT } from '../crt-regras';
 import { errosNFCe } from '../nfce-regras';
 import { errosDevolucao } from '../devolucao-regras';
 import { emitenteSchema } from './emitente-schema';
@@ -189,6 +190,11 @@ export const nfeSchema = z.object({
 
   // I08-140 (Rej. 327), B25-40 (Rej. 255), VC02-14/05 (Rej. 321/1010).
   for (const erro of errosDevolucao(nfe as never)) {
+    ctx.addIssue({ code: 'custom', path: ['produtos'], message: erro });
+  }
+
+  // N12/N12a (Rej. 590/591) + NT 2024.001 (Rej. 782): CRT x CST/CSOSN por item.
+  for (const erro of errosCRT(nfe as never)) {
     ctx.addIssue({ code: 'custom', path: ['produtos'], message: erro });
   }
 

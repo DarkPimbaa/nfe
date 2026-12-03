@@ -180,6 +180,16 @@ export type { NFCeEnvironment } from './shared/constants/nfce-urls';
 
 // Errors
 export { NFeError } from './shared/errors/NFeError';
+
+// Regras CRT x ICMS + mensagens leigas (590/591/782/481)
+export {
+  errosCRT,
+  mensagemLeigaRejeicao,
+  MENSAGENS_LEIGAS_REJEICAO,
+  REGRA_IBS_CBS_CRT4,
+  CSOSN_PERMITIDOS_MEI_NFE,
+  CSOSN_PERMITIDOS_MEI_NFCE
+} from './domain/crt-regras';
 export {
   DFeError,
   SchemaValidationError,
