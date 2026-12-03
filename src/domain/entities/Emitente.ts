@@ -8,7 +8,7 @@ export type EmitenteProps = {
   /** IEST — Inscricao Estadual do Substituto Tributario na UF de destino. */
   readonly inscricaoEstadualST?: string;
   readonly inscricaoMunicipal?: string;
-  readonly regimeTributario: 1 | 2 | 3;
+  readonly regimeTributario: 1 | 2 | 3 | 4;
   readonly cnae?: string;
   readonly endereco: EnderecoProps;
 };
