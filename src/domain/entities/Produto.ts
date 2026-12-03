@@ -296,6 +296,12 @@ export type ProdutoProps = {
   readonly outrasDespesas?: number;
   readonly ean?: string;
   readonly eanTributavel?: string;
+  /** uTrib — unidade tributavel (ex.: vende 1 CX, tributa 12 UN). Default: `unidade`. */
+  readonly unidadeTributavel?: string;
+  /** qTrib — quantidade tributavel. Default: `quantidade`. */
+  readonly quantidadeTributavel?: number;
+  /** vUnTrib — valor unitario tributavel. Default: `valorUnitario`, ou `valorTotal / quantidadeTributavel` quando qTrib difere. */
+  readonly valorUnitarioTributavel?: number;
   readonly icms: ICMSProps;
   readonly pis: PISProps;
   readonly cofins: COFINSProps;

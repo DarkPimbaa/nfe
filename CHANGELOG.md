@@ -1,0 +1,34 @@
+# Changelog — @darkpimbaa/nfe
+
+Todos os cambios notaveis deste projeto serao documentados neste arquivo.
+
+O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/),
+e este projeto adere ao [Versionamento Semantico](https://semver.org/lang/pt-BR/).
+
+## [Unreleased]
+
+### Added
+
+- **(R10)** Item aceita `unidadeTributavel` / `quantidadeTributavel` /
+  `valorUnitarioTributavel` opcionais em `ProdutoProps` (e no `produtoSchema`).
+  Quando informados, o grupo `prod` emite `uTrib` / `qTrib` com eles e
+  `vUnTrib` coerente (`valorUnitarioTributavel` quando informado, senao
+  `valorTotal / quantidadeTributavel`); quando ausentes, `uTrib` / `qTrib` /
+  `vUnTrib` repetem `unidade` / `quantidade` / `valorUnitario` como antes
+  (sem breaking change). XML validado contra o XSD oficial da SEFAZ.
+
+## [2.1.4] — 2026-06-01
+
+### Fixed
+
+- Consulta de protocolo de NFC-e (modelo 65) no servico da NFC-e.
+- Autorizacao de NFC-e (modelo 65) no autorizador mod65.
+- Evento/inutilizacao de NFC-e no webservice da NFC-e.
+
+## [2.1.0] — 2026-05-01
+
+### Added
+
+- Leiaute 4.00 completo: 100% dos grupos de emissao do XSD oficial.
+- IBS/CBS com todos os regimes e Imposto Seletivo (IS) no item e no total.
+- ICMS monofasico (CST 02, 15, 53, 61) e ICMS efetivo.

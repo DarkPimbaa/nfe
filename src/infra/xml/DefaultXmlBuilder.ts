@@ -421,9 +421,18 @@ export class DefaultXmlBuilder implements XmlBuilder {
         ) +
         tag('cEANTrib', prod.eanTributavel || 'SEM GTIN') +
         tag('cBarraTrib', prod.codigoBarrasTributavel) +
-        tag('uTrib', prod.unidade) +
-        tag('qTrib', formatNumber(prod.quantidade, 4)) +
-        tag('vUnTrib', formatNumber(prod.valorUnitario, 10)) +
+        tag('uTrib', prod.unidadeTributavel ?? prod.unidade) +
+        tag('qTrib', formatNumber(prod.quantidadeTributavel ?? prod.quantidade, 4)) +
+        tag(
+          'vUnTrib',
+          formatNumber(
+            prod.valorUnitarioTributavel ??
+              (prod.quantidadeTributavel !== undefined
+                ? prod.valorTotal / prod.quantidadeTributavel
+                : prod.valorUnitario),
+            10
+          )
+        ) +
         tag('vFrete', prod.valorFrete ? formatNumber(prod.valorFrete, 2) : undefined) +
         tag('vSeg', prod.valorSeguro ? formatNumber(prod.valorSeguro, 2) : undefined) +
         tag('vDesc', prod.valorDesconto ? formatNumber(prod.valorDesconto, 2) : undefined) +
