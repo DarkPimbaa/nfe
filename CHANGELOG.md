@@ -25,6 +25,16 @@ e este projeto adere ao [Versionamento Semantico](https://semver.org/lang/pt-BR/
   `vUnTrib` repetem `unidade` / `quantidade` / `valorUnitario` como antes
   (sem breaking change). XML validado contra o XSD oficial da SEFAZ.
 
+### Fixed
+
+- **(R12)** QR Code offline (tpEmis 9) conforme MOC 3.2.2: 4o parametro passa a
+  ser o dia da dhEmi (DD, 2 digitos) em vez da dhEmi inteira em hex, e o 7o
+  passa a ser o `cIdToken` sem zeros nao significativos (mesma normalizacao do
+  online); o hash SHA-1 e calculado sobre o payload corrigido + CSC.
+  Antes, a SEFAZ homologacao rejeitava com 225 em `infNFeSupl/qrCode`.
+  Teste com os vetores do exemplo 3.4.2 do MOC prova a URL byte-identica a do
+  manual.
+
 ## [2.1.4] — 2026-06-01
 
 ### Fixed

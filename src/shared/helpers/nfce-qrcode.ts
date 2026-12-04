@@ -23,9 +23,10 @@ export type NFCeQRCodeParams = {
  *   ?p={chNFe}|2|{tpAmb}|{cDest}|{cHashQRCode}
  *   cHashQRCode = SHA1({chNFe}|2|{tpAmb}|{cIdToken}{CSC})
  *
- * Offline (tpEmis = 9):
- *   ?p={chNFe}|2|{tpAmb}|{dhEmi_hex}|{vNF}|{digVal_hex}|{cIdToken}|{cHashQRCode}
- *   cHashQRCode = SHA1({chNFe}|2|{tpAmb}|{dhEmi_hex}|{vNF}|{digVal_hex}|{cIdToken}{CSC})
+ * Offline (tpEmis = 9, MOC 3.2.2):
+ *   ?p={chNFe}|2|{tpAmb}|{dia}|{vNF}|{digVal_hex}|{cIdToken}|{cHashQRCode}
+ *   dia = dia da dhEmi com 2 digitos (DD); cIdToken sem zeros nao significativos
+ *   cHashQRCode = SHA1({chNFe}|2|{tpAmb}|{dia}|{vNF}|{digVal_hex}|{cIdToken}{CSC})
  */
 export function buildNFCeQRCodeUrl(params: NFCeQRCodeParams): string {
   const nVersao = '2';
@@ -59,8 +60,9 @@ function buildOfflineQRCode(params: NFCeQRCodeParams, nVersao: string): string {
   if (!params.digVal) {
     throw new NFeError('QR offline (tpEmis 9) exige digVal (Signature/DigestValue)');
   }
-  const dhEmiHex = toHex(params.dhEmi);
+  const dia = extractDia(params.dhEmi);
   const digValHex = toHex(params.digVal);
+  const cIdTokenNum = String(Number(params.cIdToken));
 
   const payload =
     params.chNFe +
@@ -69,13 +71,13 @@ function buildOfflineQRCode(params: NFCeQRCodeParams, nVersao: string): string {
     '|' +
     params.tpAmb +
     '|' +
-    dhEmiHex +
+    dia +
     '|' +
     params.vNF +
     '|' +
     digValHex +
     '|' +
-    params.cIdToken;
+    cIdTokenNum;
 
   const hashInput = payload + params.csc;
   const cHashQRCode = createHash('sha1').update(hashInput).digest('hex').toUpperCase();
@@ -141,4 +143,18 @@ export function buildInfNFeSupl(qrCodeUrl: string, urlChave: string): string {
 
 function toHex(value: string): string {
   return Buffer.from(value, 'utf-8').toString('hex');
+}
+
+/**
+ * Extrai o dia (DD, 2 digitos) da dhEmi no formato AAAA-MM-DDTHH:mm:ss-TZ.
+ * MOC 3.2.2: o 4o parametro do QR offline e o dia da data de emissao.
+ */
+function extractDia(dhEmi: string): string {
+  const dia = dhEmi.match(/^\d{4}-\d{2}-(\d{2})/)?.[1];
+  if (!dia) {
+    throw new NFeError(
+      'dhEmi invalida para QR offline (tpEmis 9): esperado AAAA-MM-DDTHH:mm:ss-TZ'
+    );
+  }
+  return dia;
 }
