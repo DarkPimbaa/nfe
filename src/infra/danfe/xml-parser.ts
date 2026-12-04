@@ -103,6 +103,8 @@ export type DanfeData = {
   readonly naturezaOperacao: string;
   readonly numero: string;
   readonly serie: string;
+  readonly tipoEmissao?: string;
+  readonly dataHoraContingencia?: string;
   readonly dataEmissao: string;
   readonly dataSaida?: string;
   readonly tipoOperacao: string;
@@ -179,6 +181,8 @@ export function parseNFeXml(xml: string): DanfeData {
     naturezaOperacao: xmlTag(ide, 'natOp') ?? '',
     numero: xmlTag(ide, 'nNF') ?? '',
     serie: xmlTag(ide, 'serie') ?? '',
+    tipoEmissao: xmlTag(ide, 'tpEmis') ?? undefined,
+    dataHoraContingencia: xmlTag(ide, 'dhCont') ? formatDate(xmlTag(ide, 'dhCont')!) : undefined,
     dataEmissao: formatDate(xmlTag(ide, 'dhEmi') ?? ''),
     dataSaida: xmlTag(ide, 'dhSaiEnt') ? formatDate(xmlTag(ide, 'dhSaiEnt')!) : undefined,
     tipoOperacao: xmlTag(ide, 'tpNF') === '0' ? 'ENTRADA' : 'SAIDA',

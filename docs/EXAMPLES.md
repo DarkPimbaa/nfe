@@ -58,7 +58,8 @@ const doc = await nfe.distribuicaoPorChave('12345678000195', result.chaveAcesso)
 await nfe.manifestar.confirmar({ chaveAcesso: '...', cnpj: '12345678000195' });
 await nfe.manifestar.ciencia({ chaveAcesso: '...', cnpj: '12345678000195' });
 await nfe.manifestar.desconhecer({
-  chaveAcesso: '...', cnpj: '12345678000195',
+  chaveAcesso: '...',
+  cnpj: '12345678000195',
   justificativa: 'Nao reconheco esta operacao comercial'
 });
 
@@ -75,9 +76,9 @@ const nfe = NFeCore.create({
   senha: 'senha',
   ambiente: 'producao',
   uf: 'MT',
-  xmlBuilder: meuXmlBuilder,    // opcional
-  xmlSigner: meuXmlSigner,      // opcional
-  transport: meuTransport        // opcional
+  xmlBuilder: meuXmlBuilder, // opcional
+  xmlSigner: meuXmlSigner, // opcional
+  transport: meuTransport // opcional
 });
 ```
 
@@ -100,8 +101,8 @@ const core = NFeCore.create({
   senha: 'senha-do-certificado',
   ambiente: 'homologacao',
   uf: 'MT',
-  cIdToken: '000001',    // obrigatorio para NFC-e
-  csc: 'SEU-CSC-AQUI'    // obrigatorio para NFC-e
+  cIdToken: '000001', // obrigatorio para NFC-e
+  csc: 'SEU-CSC-AQUI' // obrigatorio para NFC-e
 });
 ```
 
@@ -115,13 +116,13 @@ const result = await core.transmitir({
     destinoOperacao: 1,
     finalidade: 1,
     consumidorFinal: 1,
-    presencaComprador: 1,  // 1 = presencial
+    presencaComprador: 1, // 1 = presencial
     uf: 'MT',
     municipio: '5103403',
     serie: 1,
     numero: 1,
-    modelo: '65',          // NFC-e
-    tipoImpressao: 4       // 4 = DANFE NFC-e
+    modelo: '65', // NFC-e
+    tipoImpressao: 4 // 4 = DANFE NFC-e
   },
   emitente: {
     cnpj: '12345678000195',
@@ -154,8 +155,8 @@ const result = await core.transmitir({
       cfop: '5102',
       unidade: 'UN',
       quantidade: 2,
-      valorUnitario: 49.90,
-      valorTotal: 99.80,
+      valorUnitario: 49.9,
+      valorTotal: 99.8,
       icms: { origem: 0, csosn: '102' },
       pis: { cst: '49' },
       cofins: { cst: '49' }
@@ -163,13 +164,13 @@ const result = await core.transmitir({
   ],
   transporte: { modalidadeFrete: 9 },
   pagamento: {
-    pagamentos: [{ formaPagamento: '01', valor: 99.80 }]
+    pagamentos: [{ formaPagamento: '01', valor: 99.8 }]
   }
 });
 
-console.log(result.autorizada);      // true
-console.log(result.chaveAcesso);     // 44 digitos (modelo 65 na posicao 20-21)
-console.log(result.xmlProtocolado);  // XML com <infNFeSupl> contendo qrCode e urlChave
+console.log(result.autorizada); // true
+console.log(result.chaveAcesso); // 44 digitos (modelo 65 na posicao 20-21)
+console.log(result.xmlProtocolado); // XML com <infNFeSupl> contendo qrCode e urlChave
 ```
 
 ### Emitir NFC-e (consumidor NAO identificado)
@@ -218,8 +219,8 @@ const result = await core.transmitir({
       cfop: '5102',
       unidade: 'UN',
       quantidade: 1,
-      valorUnitario: 5.50,
-      valorTotal: 5.50,
+      valorUnitario: 5.5,
+      valorTotal: 5.5,
       icms: { origem: 0, csosn: '102' },
       pis: { cst: '49' },
       cofins: { cst: '49' }
@@ -227,21 +228,84 @@ const result = await core.transmitir({
   ],
   transporte: { modalidadeFrete: 9 },
   pagamento: {
-    pagamentos: [{ formaPagamento: '01', valor: 5.50 }]
+    pagamentos: [{ formaPagamento: '01', valor: 5.5 }]
   }
 });
 ```
 
 ### Diferenças NFe vs NFC-e
 
-| | NFe (modelo 55) | NFC-e (modelo 65) |
-|---|---|---|
-| `modelo` | `'55'` (default) | `'65'` |
-| `tipoImpressao` | `1` (retrato A4) | `4` (DANFE NFC-e) |
-| `destinatario` | obrigatorio | opcional |
-| `cIdToken`/`csc` | nao precisa | obrigatorio no config |
-| QR Code | nao tem | `<infNFeSupl>` com URL do QR Code |
-| Impressao | DANFE A4 | Cupom termico 80mm (Fase 9b) |
+|                  | NFe (modelo 55)  | NFC-e (modelo 65)                 |
+| ---------------- | ---------------- | --------------------------------- |
+| `modelo`         | `'55'` (default) | `'65'`                            |
+| `tipoImpressao`  | `1` (retrato A4) | `4` (DANFE NFC-e)                 |
+| `destinatario`   | obrigatorio      | opcional                          |
+| `cIdToken`/`csc` | nao precisa      | obrigatorio no config             |
+| QR Code          | nao tem          | `<infNFeSupl>` com URL do QR Code |
+| Impressao        | DANFE A4         | Cupom termico 80mm (Fase 9b)      |
+
+### NFC-e em contingencia offline (tpEmis 9)
+
+Quando a internet ou a SEFAZ cai no caixa, a venda nao para: gera-se a NFC-e
+em contingencia offline (`tipoEmissao: 9` + `dhCont`/`xJust`) e transmite-se
+depois. A lib gera, assina e monta o QR offline — **o reenvio fica com o app**,
+porque o prazo muda por UF (ex: MT = ate o 1o dia util subsequente).
+
+```typescript
+// 1. Sem internet: gera offline (nao chama a SEFAZ)
+const off = await core.gerarContingencia({
+  identificacao: {
+    naturezaOperacao: 'Venda de mercadoria',
+    tipoOperacao: 1,
+    destinoOperacao: 1,
+    finalidade: 1,
+    consumidorFinal: 1,
+    presencaComprador: 1,
+    uf: 'MT',
+    municipio: '5103403',
+    serie: 1,
+    numero: 3,
+    modelo: '65',
+    tipoImpressao: 4,
+    tipoEmissao: 9, // contingencia offline
+    dataHoraContingencia: new Date(), // dhCont
+    justificativaContingencia: 'SEFAZ indisponivel por mais de 30 minutos' // 15-256 chars
+  },
+  emitente: {
+    /* igual a NFC-e normal */
+  },
+  produtos: [
+    /* ... */
+  ],
+  transporte: { modalidadeFrete: 9 },
+  pagamento: { pagamentos: [{ formaPagamento: '01', valor: 5.5 }] }
+});
+
+// Persista off.xmlAssinado no disco/banco — ele e o documento a transmitir depois
+console.log(off.chaveAcesso); // 44 digitos
+console.log(off.qrCodeUrl); // QR offline (dhEmi/vNF/digVal em hex)
+
+// 2. Imprima o cupom em contingencia (faixa EMITIDA EM CONTINGENCIA)
+import { GerarCupomUseCase } from '@darkpimbaa/nfe';
+import { writeFileSync } from 'node:fs';
+const pdf = await new GerarCupomUseCase().execute(off.xmlAssinado);
+writeFileSync('cupom-contingencia.pdf', pdf);
+
+// 3. Internet voltou: transmita a mesma nota (mesmo numero/serie)
+const result = await core.transmitir({
+  // ... mesmos dados, com tipoEmissao: 9, dhCont e xJust iguais
+});
+console.log(result.protocolo);
+```
+
+Regras validadas pela lib (falham rapido com `NFeError`):
+
+- `modelo 65` so aceita `tpEmis 1 ou 9`; `9` e exclusivo da NFC-e.
+- `tpEmis != 1` exige `dhCont + xJust` (`xJust` 15-256, `dhCont <= dhEmi`).
+- `GerarCupomUseCase` aceita XML autorizado ou em contingencia.
+
+> Prazo de envio, impressao da frase de contingencia e guarda do XML sao
+> responsabilidade do app. Consulte a SEFAZ da sua UF.
 
 ### Usar QR Code manualmente
 
@@ -254,7 +318,7 @@ const qrCodeUrl = buildNFCeQRCodeUrl({
   urlQRCode: getNFCeQRCodeUrl('MT', 'homologacao'),
   chNFe: '51260412345678000195650010000000021234567890',
   tpAmb: '2',
-  cDest: '52998224725',       // CPF do consumidor (vazio se nao identificado)
+  cDest: '52998224725', // CPF do consumidor (vazio se nao identificado)
   dhEmi: '2026-04-28T10:00:00-03:00',
   vNF: '99.80',
   vICMS: '0.00',
@@ -306,13 +370,13 @@ const transport = new NodeHttpSefazTransport();
 const nfeData = {
   identificacao: {
     naturezaOperacao: 'Venda de producao do estabelecimento',
-    tipoOperacao: 1,       // 1 = saida
-    destinoOperacao: 1,    // 1 = interna (mesmo estado)
-    finalidade: 1,         // 1 = normal
-    consumidorFinal: 1,    // 1 = sim
-    presencaComprador: 1,  // 1 = presencial
+    tipoOperacao: 1, // 1 = saida
+    destinoOperacao: 1, // 1 = interna (mesmo estado)
+    finalidade: 1, // 1 = normal
+    consumidorFinal: 1, // 1 = sim
+    presencaComprador: 1, // 1 = presencial
     uf: 'MT',
-    municipio: '5103403',  // Cuiaba (codigo IBGE)
+    municipio: '5103403', // Cuiaba (codigo IBGE)
     serie: 1,
     numero: 1
   },
@@ -321,7 +385,7 @@ const nfeData = {
     razaoSocial: 'Empresa Teste Ltda',
     nomeFantasia: 'Empresa Teste',
     inscricaoEstadual: '131234567',
-    regimeTributario: 1,   // 1 = Simples Nacional
+    regimeTributario: 1, // 1 = Simples Nacional
     endereco: {
       logradouro: 'Rua das Flores',
       numero: '100',
@@ -335,7 +399,7 @@ const nfeData = {
   destinatario: {
     cpf: '52998224725',
     nome: 'Joao da Silva',
-    indicadorIE: 9,        // 9 = nao contribuinte
+    indicadorIE: 9, // 9 = nao contribuinte
     endereco: {
       logradouro: 'Av Brasil',
       numero: '500',
@@ -355,22 +419,22 @@ const nfeData = {
       cfop: '5102',
       unidade: 'UN',
       quantidade: 2,
-      valorUnitario: 49.90,
-      valorTotal: 99.80,
+      valorUnitario: 49.9,
+      valorTotal: 99.8,
       icms: {
-        origem: 0,         // 0 = nacional
-        csosn: '102'       // Simples Nacional sem credito
+        origem: 0, // 0 = nacional
+        csosn: '102' // Simples Nacional sem credito
       },
       pis: { cst: '49' },
       cofins: { cst: '49' }
     }
   ],
   transporte: {
-    modalidadeFrete: 9     // 9 = sem frete
+    modalidadeFrete: 9 // 9 = sem frete
   },
   pagamento: {
     pagamentos: [
-      { formaPagamento: '01', valor: 99.80 }  // 01 = dinheiro
+      { formaPagamento: '01', valor: 99.8 } // 01 = dinheiro
     ]
   }
 };
@@ -449,7 +513,7 @@ const result = await cancelar.execute({
   chaveAcesso: '51240412345678000195550010000000011234567890',
   cnpj: '12345678000195',
   protocolo: '151240000012345',
-  justificativa: 'Erro na emissao da nota fiscal eletronica'  // minimo 15 caracteres
+  justificativa: 'Erro na emissao da nota fiscal eletronica' // minimo 15 caracteres
 });
 
 console.log(result.cStat); // '135' = evento registrado
@@ -476,7 +540,7 @@ const result = await substituir.execute({
   chaveAcesso: '51240412345678000195650010000000011234567890', // NFC-e errada
   cnpj: '12345678000195',
   protocolo: '151240000012345',
-  justificativa: 'Erro na emissao da nota fiscal eletronica',  // minimo 15 caracteres
+  justificativa: 'Erro na emissao da nota fiscal eletronica', // minimo 15 caracteres
   chaveSubstituta: '51240412345678000195650010000000021234567890' // NFC-e correta
 });
 
@@ -677,6 +741,7 @@ try {
 ## Arquivos de exemplo
 
 Veja a pasta [`examples/`](../examples/):
+
 - `nfe-exemplo.xml` — XML de NFe gerado pelo DefaultXmlBuilder
 - `danfe-exemplo.pdf` — DANFE em PDF
 

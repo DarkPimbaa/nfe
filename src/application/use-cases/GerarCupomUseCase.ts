@@ -13,12 +13,14 @@ export class GerarCupomUseCase {
   }
 
   /**
-   * Gera PDF do cupom termico NFC-e a partir do XML autorizado.
+   * Gera PDF do cupom termico NFC-e a partir do XML autorizado ou em contingencia.
    * Requer pdfkit e qrcode instalados.
    */
   async execute(xml: string): Promise<Buffer> {
     if (!xml || !xml.includes('<infNFe')) {
-      throw new NFeError('XML invalido: esperado XML de NFC-e autorizada com <infNFe>');
+      throw new NFeError(
+        'XML invalido: esperado XML de NFC-e autorizada ou em contingencia com <infNFe>'
+      );
     }
 
     const danfeData = parseNFeXml(xml);

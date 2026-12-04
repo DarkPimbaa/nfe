@@ -7,11 +7,12 @@ import { errosCClassTrib } from '@nfe/domain/cclasstrib';
 import { errosCRT } from '@nfe/domain/crt-regras';
 import { errosNFCe } from '@nfe/domain/nfce-regras';
 import { errosDevolucao } from '@nfe/domain/devolucao-regras';
+import { errosContingencia } from '@nfe/domain/contingencia-regras';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { TransmitResult, NFeEnvironment } from '@nfe/core/types';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
 import { getAutorizacaoUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
-import { buildNFCeQRCodeUrl, buildInfNFeSupl } from '@nfe/shared/helpers/nfce-qrcode';
+import { insertInfNFeSupl } from '@nfe/shared/helpers/nfce-qrcode';
 import { getNFCeQRCodeUrl, getNFCeConsultaUrl } from '@nfe/shared/constants/nfce-urls';
 import {
   buildAutorizacaoEnvelope,
@@ -54,6 +55,7 @@ export class TransmitNFeUseCase {
     this.validateCRT(nfe);
     this.validateClassificacao(nfe);
     this.validateNFCe(nfe);
+    this.validateContingencia(nfe);
 
     const { xmlBuilder, xmlSigner, certificate, transport, environment, uf, cIdToken, csc } =
       this.deps;
@@ -125,9 +127,7 @@ export class TransmitNFeUseCase {
     }
 
     const exigeRefItem =
-      id.tipoNotaCredito === '06' ||
-      id.tipoNotaDebito === '03' ||
-      id.tipoNotaDebito === '04';
+      id.tipoNotaCredito === '06' || id.tipoNotaDebito === '03' || id.tipoNotaDebito === '04';
     const temRefItem = (nfe.produtos ?? []).some((p) => p?.dfeReferenciado !== undefined);
 
     // VC02-10 (Rej. 1038).
@@ -184,6 +184,14 @@ export class TransmitNFeUseCase {
     }
   }
 
+  /** Contingencia: tpEmis x dhCont/xJust x modelo (55/65). */
+  private validateContingencia(nfe: NFeProps): void {
+    const erros = errosContingencia(nfe);
+    if (erros.length > 0) {
+      throw new NFeError(erros.join('; '));
+    }
+  }
+
   private buildNfeProc(signedNFe: string, protNFe?: string): string | undefined {
     if (!protNFe) return undefined;
     const nfeContent = signedNFe.replace(/<\?xml[^?]*\?>\s*/g, '');
@@ -204,39 +212,17 @@ export class TransmitNFeUseCase {
     cIdToken: string,
     csc: string
   ): string {
-    const idMatch = signedXml.match(/Id="NFe(\d{44})"/);
-    if (!idMatch) return signedXml;
-
-    const chNFe = idMatch[1];
     const tpAmb = String(nfe.identificacao.ambiente ?? 2) as '1' | '2';
     const tpEmis = nfe.identificacao.tipoEmissao ?? 1;
-    const urlQRCode = getNFCeQRCodeUrl(uf, sefazEnv);
-    const urlChave = getNFCeConsultaUrl(uf, sefazEnv);
-
     const dest = nfe.destinatario;
-    const cDest = dest?.cpf ?? dest?.cnpj ?? '';
-
-    const digValMatch = signedXml.match(/<DigestValue>([^<]+)<\/DigestValue>/);
-    const dhEmi = signedXml.match(/<dhEmi>([^<]+)<\/dhEmi>/)?.[1] ?? '';
-    const vNF = signedXml.match(/<vNF>([^<]+)<\/vNF>/)?.[1] ?? '0.00';
-    const vICMS = signedXml.match(/<vICMS>([^<]+)<\/vICMS>/)?.[1] ?? '0.00';
-
-    const qrCodeUrl = buildNFCeQRCodeUrl({
-      urlQRCode,
-      chNFe,
+    return insertInfNFeSupl(signedXml, {
+      urlQRCode: getNFCeQRCodeUrl(uf, sefazEnv),
+      urlChave: getNFCeConsultaUrl(uf, sefazEnv),
       tpAmb,
-      cDest,
-      cIdToken,
-      csc,
       tpEmis,
-      dhEmi,
-      vNF,
-      vICMS,
-      digVal: digValMatch?.[1]
+      cDest: dest?.cpf ?? dest?.cnpj ?? '',
+      cIdToken,
+      csc
     });
-
-    const infNFeSupl = buildInfNFeSupl(qrCodeUrl, urlChave);
-    // infNFeSupl deve ficar entre </infNFe> e <Signature> conforme schema NFe 4.00
-    return signedXml.replace('<Signature', infNFeSupl + '<Signature');
   }
 }

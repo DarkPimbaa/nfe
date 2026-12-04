@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { NFeError } from '@nfe/shared/errors/NFeError';
 
 export type NFCeQRCodeParams = {
   readonly urlQRCode: string;
@@ -40,11 +41,7 @@ export function buildNFCeQRCodeUrl(params: NFCeQRCodeParams): string {
 function buildOnlineQRCode(params: NFCeQRCodeParams, nVersao: string): string {
   const cIdTokenNum = String(Number(params.cIdToken));
 
-  const payload =
-    params.chNFe + '|' +
-    nVersao + '|' +
-    params.tpAmb + '|' +
-    cIdTokenNum;
+  const payload = params.chNFe + '|' + nVersao + '|' + params.tpAmb + '|' + cIdTokenNum;
 
   const hashInput = payload + params.csc;
   const cHashQRCode = createHash('sha1').update(hashInput).digest('hex').toUpperCase();
@@ -53,22 +50,80 @@ function buildOnlineQRCode(params: NFCeQRCodeParams, nVersao: string): string {
 }
 
 function buildOfflineQRCode(params: NFCeQRCodeParams, nVersao: string): string {
-  const dhEmiHex = toHex(params.dhEmi ?? '');
-  const digValHex = toHex(params.digVal ?? '');
+  if (!params.dhEmi) {
+    throw new NFeError('QR offline (tpEmis 9) exige dhEmi');
+  }
+  if (!params.vNF) {
+    throw new NFeError('QR offline (tpEmis 9) exige vNF');
+  }
+  if (!params.digVal) {
+    throw new NFeError('QR offline (tpEmis 9) exige digVal (Signature/DigestValue)');
+  }
+  const dhEmiHex = toHex(params.dhEmi);
+  const digValHex = toHex(params.digVal);
 
   const payload =
-    params.chNFe + '|' +
-    nVersao + '|' +
-    params.tpAmb + '|' +
-    dhEmiHex + '|' +
-    params.vNF + '|' +
-    digValHex + '|' +
+    params.chNFe +
+    '|' +
+    nVersao +
+    '|' +
+    params.tpAmb +
+    '|' +
+    dhEmiHex +
+    '|' +
+    params.vNF +
+    '|' +
+    digValHex +
+    '|' +
     params.cIdToken;
 
   const hashInput = payload + params.csc;
   const cHashQRCode = createHash('sha1').update(hashInput).digest('hex').toUpperCase();
 
   return params.urlQRCode + '?p=' + payload + '|' + cHashQRCode;
+}
+
+export type InsertSuplParams = {
+  readonly urlQRCode: string;
+  readonly urlChave: string;
+  readonly tpAmb: '1' | '2';
+  readonly tpEmis: number;
+  readonly cDest: string;
+  readonly cIdToken: string;
+  readonly csc: string;
+};
+
+/**
+ * Insere <infNFeSupl> (qrCode + urlChave) no XML assinado.
+ * Extrai chNFe/dhEmi/vNF/DigestValue do proprio XML.
+ * Usado tanto na transmissao online quanto na geracao offline (tpEmis 9).
+ */
+export function insertInfNFeSupl(signedXml: string, params: InsertSuplParams): string {
+  const idMatch = signedXml.match(/Id="NFe(\d{44})"/);
+  if (!idMatch) {
+    throw new NFeError('XML assinado sem Id="NFe<44 digitos>"');
+  }
+  const chNFe = idMatch[1];
+  const digVal = signedXml.match(/<DigestValue>([^<]+)<\/DigestValue>/)?.[1];
+  const dhEmi = signedXml.match(/<dhEmi>([^<]+)<\/dhEmi>/)?.[1];
+  const vNF = signedXml.match(/<vNF>([^<]+)<\/vNF>/)?.[1];
+  const qrCodeUrl = buildNFCeQRCodeUrl({
+    urlQRCode: params.urlQRCode,
+    chNFe,
+    tpAmb: params.tpAmb,
+    cDest: params.cDest,
+    cIdToken: params.cIdToken,
+    csc: params.csc,
+    tpEmis: params.tpEmis,
+    dhEmi,
+    vNF,
+    digVal
+  });
+  const infNFeSupl = buildInfNFeSupl(qrCodeUrl, params.urlChave);
+  if (!signedXml.includes('<Signature')) {
+    throw new NFeError('XML assinado sem <Signature> para inserir infNFeSupl');
+  }
+  return signedXml.replace('<Signature', infNFeSupl + '<Signature');
 }
 
 /**

@@ -15,6 +15,8 @@ import { CartaCorrecaoUseCase } from '@nfe/application/use-cases/CartaCorrecaoUs
 import { InutilizaNFeUseCase } from '@nfe/application/use-cases/InutilizaNFeUseCase';
 import { DistribuicaoDFeUseCase } from '@nfe/application/use-cases/DistribuicaoDFeUseCase';
 import { ManifestacaoUseCase } from '@nfe/application/use-cases/ManifestacaoUseCase';
+import { GerarContingenciaUseCase } from '@nfe/application/use-cases/GerarContingenciaUseCase';
+import type { ContingenciaResult } from '@nfe/application/use-cases/GerarContingenciaUseCase';
 import { GerarDanfeUseCase } from '@nfe/application/use-cases/GerarDanfeUseCase';
 import { NFeEnvironment, TransmitResult, ConsultResult } from '@nfe/core/types';
 import { NFeError } from '@nfe/shared/errors/NFeError';
@@ -157,7 +159,8 @@ export class NFeCore {
    * `consultarProtocolo(chave)` antes de reemitir (a numeração pode ter sido consumida).
    */
   async transmitir(nfe: NFeProps): Promise<TransmitResult> {
-    const ambiente = (nfe.identificacao?.ambiente ?? (this.environment === 'production' ? 1 : 2)) as 1 | 2;
+    const ambiente = (nfe.identificacao?.ambiente ??
+      (this.environment === 'production' ? 1 : 2)) as 1 | 2;
     const modelo = nfe.identificacao.modelo ?? '55';
     if (modelo === '65' && (!this.cIdToken || !this.csc)) {
       throw new NFeError('cIdToken e csc sao obrigatorios para NFC-e (modelo 65)');
@@ -175,6 +178,37 @@ export class NFeCore {
       xmlSigner: this.xmlSigner,
       certificate: this.certificate,
       transport: this.transport,
+      environment: this.environment,
+      uf: this.uf,
+      cIdToken: this.cIdToken,
+      csc: this.csc
+    });
+    return useCase.execute(nfeComAmbiente);
+  }
+
+  /**
+   * Gera NFC-e/NF-e em contingencia sem transmitir (offline).
+   * Persista `xmlAssinado` e transmita depois dentro do prazo da UF
+   * (ex: MT = ate o 1o dia util subsequente). Nao faz reenvio automatico.
+   */
+  async gerarContingencia(nfe: NFeProps): Promise<ContingenciaResult> {
+    const ambiente = (nfe.identificacao?.ambiente ??
+      (this.environment === 'production' ? 1 : 2)) as 1 | 2;
+    const modelo = nfe.identificacao.modelo ?? '55';
+    if (modelo === '65' && (!this.cIdToken || !this.csc)) {
+      throw new NFeError('cIdToken e csc sao obrigatorios para NFC-e (modelo 65)');
+    }
+    const nfeComAmbiente: NFeProps = {
+      ...nfe,
+      identificacao: {
+        ...nfe.identificacao,
+        ambiente
+      }
+    };
+    const useCase = new GerarContingenciaUseCase({
+      xmlBuilder: this.xmlBuilder,
+      xmlSigner: this.xmlSigner,
+      certificate: this.certificate,
       environment: this.environment,
       uf: this.uf,
       cIdToken: this.cIdToken,
@@ -239,10 +273,7 @@ export class NFeCore {
     });
   }
 
-  async distribuicaoPorNSU(
-    cnpj: string,
-    ultNSU?: string
-  ): Promise<DistribuicaoResult> {
+  async distribuicaoPorNSU(cnpj: string, ultNSU?: string): Promise<DistribuicaoResult> {
     const useCase = new DistribuicaoDFeUseCase({
       certificate: this.certificate,
       transport: this.transport,
@@ -251,10 +282,7 @@ export class NFeCore {
     return useCase.consultarPorNSU(cnpj, this.uf, ultNSU);
   }
 
-  async distribuicaoPorChave(
-    cnpj: string,
-    chaveAcesso: string
-  ): Promise<DistribuicaoResult> {
+  async distribuicaoPorChave(cnpj: string, chaveAcesso: string): Promise<DistribuicaoResult> {
     const useCase = new DistribuicaoDFeUseCase({
       certificate: this.certificate,
       transport: this.transport,

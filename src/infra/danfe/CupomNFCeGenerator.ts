@@ -65,9 +65,7 @@ export function extractInfNFeSupl(xml: string): { qrCodeUrl?: string; urlChave?:
   if (!suplBlock) return {};
 
   // qrCode pode estar em CDATA
-  const qrMatch = suplBlock[1].match(
-    /<qrCode>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*<\/qrCode>/
-  );
+  const qrMatch = suplBlock[1].match(/<qrCode>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*<\/qrCode>/);
   const urlMatch = suplBlock[1].match(/<urlChave>\s*(.*?)\s*<\/urlChave>/);
 
   return {
@@ -94,7 +92,9 @@ export class CupomNFCeGenerator {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
 
-      this.render(doc, data).then(() => doc.end()).catch(reject);
+      this.render(doc, data)
+        .then(() => doc.end())
+        .catch(reject);
     });
   }
 
@@ -122,6 +122,15 @@ export class CupomNFCeGenerator {
     doc.text('DANFE NFC-e', M, y, { width: W, align: 'center' });
     y += LHS + 4;
 
+    if (d.tipoEmissao === '9') {
+      doc.font('Helvetica-Bold').fontSize(F);
+      doc.text('EMITIDA EM CONTINGENCIA', M, y, { width: W, align: 'center' });
+      y += LHS;
+      doc.font('Helvetica').fontSize(FS);
+      doc.text('Pendente de autorizacao', M, y, { width: W, align: 'center' });
+      y += LHS + 2;
+    }
+
     // Emitente
     doc.font('Helvetica-Bold').fontSize(F);
     doc.text(d.emitente.nome, M, y, { width: W, align: 'center' });
@@ -142,7 +151,9 @@ export class CupomNFCeGenerator {
       d.emitente.bairro,
       `${d.emitente.cidade}-${d.emitente.uf}`,
       d.emitente.cep ? `CEP: ${d.emitente.cep}` : ''
-    ].filter(Boolean).join(', ');
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     doc.text(endereco, M, y, { width: W, align: 'center' });
     y += LHS * 2;
@@ -158,7 +169,10 @@ export class CupomNFCeGenerator {
   private separator(doc: PdfDoc, y: number): number {
     doc.strokeColor('#000000').lineWidth(0.5);
     doc.dash(2, { space: 2 });
-    doc.moveTo(M, y).lineTo(M + W, y).stroke();
+    doc
+      .moveTo(M, y)
+      .lineTo(M + W, y)
+      .stroke();
     doc.undash();
     return y + 4;
   }
@@ -190,10 +204,9 @@ export class CupomNFCeGenerator {
 
       // Linha 2: qtd x valor unitario
       doc.fillColor('#666666');
-      doc.text(
-        `${p.quantidade} ${p.unidade} x ${this.fmtNum(p.valorUnitario)}`,
-        M + 15, y, { width: W - 15 }
-      );
+      doc.text(`${p.quantidade} ${p.unidade} x ${this.fmtNum(p.valorUnitario)}`, M + 15, y, {
+        width: W - 15
+      });
       doc.fillColor('black');
       y += LHS;
     }
@@ -214,9 +227,7 @@ export class CupomNFCeGenerator {
       y = this.lineKeyValue(doc, 'Frete', this.fmtNum(d.totais.valorFrete), y);
     }
     if (d.totais.outrasDespesas && d.totais.outrasDespesas !== '0.00') {
-      y = this.lineKeyValue(
-        doc, 'Outras despesas', this.fmtNum(d.totais.outrasDespesas), y
-      );
+      y = this.lineKeyValue(doc, 'Outras despesas', this.fmtNum(d.totais.outrasDespesas), y);
     }
 
     // Total
@@ -239,9 +250,7 @@ export class CupomNFCeGenerator {
 
     // Troco
     const total = parseFloat(d.totais.valorNfe) || 0;
-    const totalPago = d.pagamentos.reduce(
-      (sum, p) => sum + (parseFloat(p.valor) || 0), 0
-    );
+    const totalPago = d.pagamentos.reduce((sum, p) => sum + (parseFloat(p.valor) || 0), 0);
     const troco = totalPago - total;
     if (troco > 0.01) {
       y = this.lineKeyValue(doc, 'Troco', `R$ ${this.fmtNum(troco.toFixed(2))}`, y);
@@ -296,7 +305,8 @@ export class CupomNFCeGenerator {
     // Numero e serie
     doc.font('Helvetica-Bold').fontSize(FS);
     doc.text(`NFC-e nº ${d.numero} - Série ${d.serie}`, M, y, {
-      width: W, align: 'center'
+      width: W,
+      align: 'center'
     });
     y += LHS;
 
@@ -304,6 +314,19 @@ export class CupomNFCeGenerator {
     doc.font('Helvetica').fontSize(FS);
     doc.text(`Emissao: ${d.dataEmissao}`, M, y, { width: W, align: 'center' });
     y += LHS;
+
+    if (d.tipoEmissao === '9') {
+      doc.font('Helvetica-Bold').fontSize(FS);
+      doc.text('EMITIDA EM CONTINGENCIA', M, y, { width: W, align: 'center' });
+      y += LHS;
+      doc.font('Helvetica').fontSize(FS);
+      doc.text('Pendente de autorizacao', M, y, { width: W, align: 'center' });
+      y += LHS;
+      if (d.dataHoraContingencia) {
+        doc.text(`Contingencia: ${d.dataHoraContingencia}`, M, y, { width: W, align: 'center' });
+        y += LHS;
+      }
+    }
 
     // Protocolo
     if (d.protocolo) {
@@ -362,23 +385,21 @@ export class CupomNFCeGenerator {
 
   private estimateHeight(d: CupomData): number {
     let h = 0;
-    h += 80;  // header
+    h += 80; // header
+    if (d.tipoEmissao === '9') h += 30; // faixa de contingencia no cabecalho
     h += d.produtos.length * 24; // produtos (ate 3 linhas: 2 desc + qtd)
-    h += 60;  // totals
+    h += 60; // totals
     h += (d.pagamentos?.length ?? 1) * 12; // payments
     h += 120; // fiscal info
     h += d.qrCodeUrl ? 150 : 0; // qr code
-    h += 60;  // footer
-    h += 40;  // margins/padding
+    h += 60; // footer
+    h += 40; // margins/padding
     return Math.max(h, 300);
   }
 
   private fmtDoc(doc: string): string {
     if (doc.length === 14) {
-      return doc.replace(
-        /^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,
-        '$1.$2.$3/$4-$5'
-      );
+      return doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
     }
     if (doc.length === 11) {
       return doc.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
@@ -427,5 +448,4 @@ export class CupomNFCeGenerator {
     }
     return linhas.length > 0 ? linhas : [''];
   }
-
 }
