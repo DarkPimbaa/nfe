@@ -9,6 +9,14 @@ e este projeto adere ao [Versionamento Semantico](https://semver.org/lang/pt-BR/
 
 ### Added
 
+- **(R11)** Retransmissao de XML assinado de contingencia sem reconstruir:
+  novo `RetransmitirContingenciaUseCase` + `NFeCore.retransmitirContingencia(xmlAssinado)`.
+  O XML segue para a SEFAZ byte-identico ao impresso no caixa (mesma chave,
+  tpEmis, dhCont/xJust, dhEmi e DigestValue) — sem rebuild e sem re-assinatura.
+  Quando o XML ja traz `<infNFeSupl>`, ele e preservado; quando nao traz
+  (modelo 65), o bloco e inserido como no envio normal. Mesmo contrato de erro
+  do `transmitir` (throw-only + `SefazRejectError` com `xmlEnviado` +
+  `consultarProtocolo`). Fila de reenvio, prazo e tela ficam no ERP.
 - **(R10)** Item aceita `unidadeTributavel` / `quantidadeTributavel` /
   `valorUnitarioTributavel` opcionais em `ProdutoProps` (e no `produtoSchema`).
   Quando informados, o grupo `prod` emite `uTrib` / `qTrib` com eles e

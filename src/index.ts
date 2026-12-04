@@ -133,6 +133,7 @@ export type { SchemaDocument, XsdSchemaValidatorOptions } from './infra/schema/X
 export { TransmitNFeUseCase } from './application/use-cases/TransmitNFeUseCase';
 export { GerarContingenciaUseCase } from './application/use-cases/GerarContingenciaUseCase';
 export type { ContingenciaResult } from './application/use-cases/GerarContingenciaUseCase';
+export { RetransmitirContingenciaUseCase } from './application/use-cases/RetransmitirContingenciaUseCase';
 export { ConsultProtocolUseCase } from './application/use-cases/ConsultProtocolUseCase';
 export { DistribuicaoDFeUseCase } from './application/use-cases/DistribuicaoDFeUseCase';
 export type {

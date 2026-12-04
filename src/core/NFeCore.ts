@@ -17,6 +17,7 @@ import { DistribuicaoDFeUseCase } from '@nfe/application/use-cases/DistribuicaoD
 import { ManifestacaoUseCase } from '@nfe/application/use-cases/ManifestacaoUseCase';
 import { GerarContingenciaUseCase } from '@nfe/application/use-cases/GerarContingenciaUseCase';
 import type { ContingenciaResult } from '@nfe/application/use-cases/GerarContingenciaUseCase';
+import { RetransmitirContingenciaUseCase } from '@nfe/application/use-cases/RetransmitirContingenciaUseCase';
 import { GerarDanfeUseCase } from '@nfe/application/use-cases/GerarDanfeUseCase';
 import { NFeEnvironment, TransmitResult, ConsultResult } from '@nfe/core/types';
 import { NFeError } from '@nfe/shared/errors/NFeError';
@@ -215,6 +216,24 @@ export class NFeCore {
       csc: this.csc
     });
     return useCase.execute(nfeComAmbiente);
+  }
+
+  /**
+   * Retransmite um XML ja assinado de contingencia sem reconstruir nem
+   * reassinar (mesma chave, tpEmis, dhCont/xJust, dhEmi e DigestValue).
+   * Persista o `xmlAssinado` gerado offline e chame este metodo quando a
+   * rede voltar, dentro do prazo da UF. Fila, prazo e tela ficam no ERP.
+   */
+  async retransmitirContingencia(xmlAssinado: string): Promise<TransmitResult> {
+    const useCase = new RetransmitirContingenciaUseCase({
+      certificate: this.certificate,
+      transport: this.transport,
+      environment: this.environment,
+      uf: this.uf,
+      cIdToken: this.cIdToken,
+      csc: this.csc
+    });
+    return useCase.execute(xmlAssinado);
   }
 
   async consultarProtocolo(chaveAcesso: string): Promise<ConsultResult> {
