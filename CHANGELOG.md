@@ -24,6 +24,19 @@ e este projeto adere ao [Versionamento Semantico](https://semver.org/lang/pt-BR/
   `valorTotal / quantidadeTributavel`); quando ausentes, `uTrib` / `qTrib` /
   `vUnTrib` repetem `unidade` / `quantidade` / `valorUnitario` como antes
   (sem breaking change). XML validado contra o XSD oficial da SEFAZ.
+- **(R12 — compra)** Parser fiscal de NF-e de compra: novo
+  `parseNFeCompra(xml)` em `src/infra/fiscal/nfe-compra-parser.ts`.
+  Le o XML autorizado (nfeProc) e devolve `NFeCompra` readonly: cabecalho
+  (chave 44, cStat/protocolo, tpNF, emitente/dest completos,
+  vNF/vProd/vDesc/vFrete/vSeg/vOutro, dhEmi/dhSaiEnt, transp/volumes),
+  por item (cProd, GTIN, xProd, NCM, CEST, CFOP, uCom/qCom/vUnCom, vDesc,
+  origem, CST/CSOSN + cClassTrib, ICMS vBC/pICMS/vICMS, ST
+  vBCST/pICMSST/vICMSST/pMVAST/vBCSTRet, vICMSDeson, PIS/COFINS
+  CST+vBC+p+v, IPI cEnq/CST+vBC+p+v, DI/adicao) mais fatura/duplicatas e
+  pagamentos. GTIN ausente ou `SEM GTIN` vira null; CEST so quando vier no
+  XML; numeros como string decimal exatamente como no XML; sem assinatura,
+  sem protocolo ou com cStat != 100 lanca `NFeCompraError` tipado. So
+  leitura — sem SEFAZ, sem calculo de imposto.
 
 ### Fixed
 

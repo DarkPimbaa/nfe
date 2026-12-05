@@ -103,6 +103,26 @@ export type {
 } from './domain/entities/Transporte';
 export type { PagamentoProps, FormaPagamentoProps } from './domain/entities/Pagamento';
 export type { CobrancaProps, FaturaProps, DuplicataProps } from './domain/entities/Cobranca';
+export { parseNFeCompra, NFeCompraError } from './infra/fiscal/nfe-compra-parser';
+export type {
+  NFeCompra,
+  NFeCompraAdicao,
+  NFeCompraDI,
+  NFeCompraDestinatario,
+  NFeCompraDuplicata,
+  NFeCompraEmitente,
+  NFeCompraEndereco,
+  NFeCompraErrorCode,
+  NFeCompraFatura,
+  NFeCompraItem,
+  NFeCompraItemIcms,
+  NFeCompraItemIpi,
+  NFeCompraItemPisCofins,
+  NFeCompraPagamento,
+  NFeCompraTotais,
+  NFeCompraTransporte,
+  NFeCompraVolume
+} from './infra/fiscal/nfe-compra-parser';
 
 // Contracts (re-exported from @brasil-fiscal/core)
 export type {
