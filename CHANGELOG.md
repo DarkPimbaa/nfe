@@ -9,6 +9,13 @@ e este projeto adere ao [Versionamento Semantico](https://semver.org/lang/pt-BR/
 
 ### Added
 
+- **(R14)** Espelho sem valor fiscal: `DanfeGenerator.generate(data, { espelho, detalhe })`
+  + `CupomNFCeGenerator.generate(data, { espelho, detalhe })` (tarja
+  `ESPELHO — SEM VALOR FISCAL` em todas as páginas + marca d'água diagonal +
+  rodapé; suprimem canhoto, chave/barcode, protocolo, QR e título sem
+  qualificante); `executarEspelho(data, detalhe)` nos dois use-cases (entrada é
+display, nunca XML autorizado); `parseNFeXml(xml, { espelho: true })` aceita Id
+  marcador e zera a chave.
 - **(R11)** Retransmissao de XML assinado de contingencia sem reconstruir:
   novo `RetransmitirContingenciaUseCase` + `NFeCore.retransmitirContingencia(xmlAssinado)`.
   O XML segue para a SEFAZ byte-identico ao impresso no caixa (mesma chave,
