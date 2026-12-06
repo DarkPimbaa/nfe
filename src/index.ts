@@ -173,6 +173,8 @@ export type {
 } from './application/use-cases/ManifestacaoUseCase';
 export { GerarDanfeUseCase } from './application/use-cases/GerarDanfeUseCase';
 export type { DanfeData } from './application/use-cases/GerarDanfeUseCase';
+export { parseNFeXml } from './infra/danfe/xml-parser';
+export type { ParseEspelhoOpcoes } from './infra/danfe/xml-parser';
 export { GerarCupomUseCase } from './application/use-cases/GerarCupomUseCase';
 export type { CupomData } from './application/use-cases/GerarCupomUseCase';
 
