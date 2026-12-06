@@ -18,6 +18,11 @@ declare module 'pdfkit' {
     lineTo(x: number, y: number): this;
     dash(length: number, options?: Record<string, unknown>): this;
     undash(): this;
+    save(): this;
+    restore(): this;
+    rotate(angle: number, options?: Record<string, unknown>): this;
+    switchToPage(n: number): this;
+    bufferedPageRange(): { start: number; count: number };
     image(src: string | Buffer, x: number, y: number, options?: Record<string, unknown>): this;
   }
   export default PDFDocument;

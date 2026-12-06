@@ -20,6 +20,11 @@ type PdfDoc = {
   lineWidth(width: number): PdfDoc;
   image(src: string | Buffer, x: number, y: number, options?: Record<string, unknown>): PdfDoc;
   strokeColor(color: string): PdfDoc;
+  save(): PdfDoc;
+  restore(): PdfDoc;
+  rotate(angle: number, options?: Record<string, unknown>): PdfDoc;
+  switchToPage(n: number): PdfDoc;
+  bufferedPageRange(): { start: number; count: number };
 };
 
 // 80mm = 226.77pt, margins 5pt each side
@@ -74,17 +79,29 @@ export function extractInfNFeSupl(xml: string): { qrCodeUrl?: string; urlChave?:
   };
 }
 
+export interface CupomEspelhoOpcoes {
+  /** Pré-visualização sem valor fiscal: tarja + sem chave/QR/protocolo. */
+  espelho?: boolean;
+  /** Linha do rodapé do espelho. */
+  detalhe?: string;
+}
+
 export class CupomNFCeGenerator {
-  async generate(data: CupomData): Promise<Buffer> {
+  private espelho = false;
+  private detalheEspelho = '';
+
+  async generate(data: CupomData, opts?: CupomEspelhoOpcoes): Promise<Buffer> {
     const PdfDocument = await loadPdfKit();
 
-    const estimatedHeight = this.estimateHeight(data);
+    const estimatedHeight = this.estimateHeight(data) + (opts?.espelho ? 120 : 0);
 
     const doc = new PdfDocument({
       size: [PAGE_W, estimatedHeight],
       margin: M,
       bufferPages: true
     }) as unknown as PdfDoc;
+    this.espelho = opts?.espelho === true;
+    this.detalheEspelho = opts?.detalhe ?? '';
 
     return new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
@@ -93,9 +110,22 @@ export class CupomNFCeGenerator {
       doc.on('error', reject);
 
       this.render(doc, data)
-        .then(() => doc.end())
+        .then(() => {
+          if (this.espelho) this.carimbarEspelho(doc);
+          doc.end();
+        })
         .catch(reject);
     });
+  }
+
+  /** Marca d'água diagonal do espelho. */
+  private carimbarEspelho(doc: PdfDoc): void {
+    doc.save();
+    doc.rotate(-45, { origin: [PAGE_W / 2, 400] });
+    doc.fontSize(28).font('Helvetica-Bold').fillColor('#DDDDDD');
+    doc.text('ESPELHO — SEM VALOR FISCAL', -140, 390, { width: 520, align: 'center' });
+    doc.restore();
+    doc.font('Helvetica').fontSize(6).fillColor('#000000');
   }
 
   private async render(doc: PdfDoc, d: CupomData): Promise<void> {
@@ -114,12 +144,21 @@ export class CupomNFCeGenerator {
   }
 
   private header(doc: PdfDoc, d: CupomData, y: number): number {
+    // Espelho: faixa de aviso antes de tudo (sem QR/chave/protocolo abaixo).
+    if (this.espelho) {
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('black');
+      doc.text('ESPELHO — SEM VALOR FISCAL', M, y, { width: W, align: 'center' });
+      y += 11;
+      doc.font('Helvetica').fontSize(6);
+      doc.text('Pre-visualizacao do rascunho — nao vale como cupom', M, y, { width: W, align: 'center' });
+      y += 9;
+    }
     doc.font('Helvetica-Bold').fontSize(FL).fillColor('black');
-    doc.text('DOCUMENTO AUXILIAR DA NFC-e', M, y, { width: W, align: 'center' });
+    doc.text(this.espelho ? 'PRE-VISUALIZACAO — ESPELHO' : 'DOCUMENTO AUXILIAR DA NFC-e', M, y, { width: W, align: 'center' });
     y += LH + 2;
 
     doc.font('Helvetica-Bold').fontSize(FS);
-    doc.text('DANFE NFC-e', M, y, { width: W, align: 'center' });
+    doc.text(this.espelho ? 'DANFE NFC-e — ESPELHO (sem valor fiscal)' : 'DANFE NFC-e', M, y, { width: W, align: 'center' });
     y += LHS + 4;
 
     if (d.tipoEmissao === '9') {
@@ -262,10 +301,17 @@ export class CupomNFCeGenerator {
   private infoFiscal(doc: PdfDoc, d: CupomData, y: number): number {
     doc.font('Helvetica').fontSize(FS).fillColor('black');
 
-    // Chave de acesso
-    doc.font('Helvetica-Bold').fontSize(FS);
-    doc.text('Consulte pela Chave de Acesso em', M, y, { width: W, align: 'center' });
-    y += LHS;
+    if (this.espelho) {
+      // Espelho: sem chave/QR/protocolo — nunca dado fiscal.
+      doc.font('Helvetica-Bold').fontSize(FS);
+      doc.text('Chave de acesso: — (nao reservada)', M, y, { width: W, align: 'center' });
+      y += LHS;
+    } else {
+      // Chave de acesso
+      doc.font('Helvetica-Bold').fontSize(FS);
+      doc.text('Consulte pela Chave de Acesso em', M, y, { width: W, align: 'center' });
+      y += LHS;
+    }
 
     if (d.urlChave) {
       doc.font('Helvetica').fontSize(5);
@@ -274,9 +320,11 @@ export class CupomNFCeGenerator {
     }
 
     doc.font('Helvetica').fontSize(5);
-    const chaveFormatada = (d.chaveAcesso || '').replace(/(\d{4})/g, '$1 ').trim();
-    doc.text(chaveFormatada, M, y, { width: W, align: 'center' });
-    y += LHS + 2;
+    if (!this.espelho) {
+      const chaveFormatada = (d.chaveAcesso || '').replace(/(\d{4})/g, '$1 ').trim();
+      doc.text(chaveFormatada, M, y, { width: W, align: 'center' });
+      y += LHS + 2;
+    }
 
     // Destinatario / Consumidor
     if (d.destinatario && d.destinatario.nome) {
@@ -302,17 +350,17 @@ export class CupomNFCeGenerator {
 
     y += 2;
 
-    // Numero e serie
+    // Numero e serie (espelho: sem número reservado)
     doc.font('Helvetica-Bold').fontSize(FS);
-    doc.text(`NFC-e nº ${d.numero} - Série ${d.serie}`, M, y, {
-      width: W,
-      align: 'center'
-    });
+    doc.text(
+      this.espelho ? 'NFC-e sem numero (nao reservado)' : `NFC-e nº ${d.numero} - Série ${d.serie}`,
+      M, y, { width: W, align: 'center' }
+    );
     y += LHS;
 
-    // Data emissao
+    // Data emissao (espelho: previsão)
     doc.font('Helvetica').fontSize(FS);
-    doc.text(`Emissao: ${d.dataEmissao}`, M, y, { width: W, align: 'center' });
+    doc.text(this.espelho ? 'Emissao: — (previsao)' : `Emissao: ${d.dataEmissao}`, M, y, { width: W, align: 'center' });
     y += LHS;
 
     if (d.tipoEmissao === '9') {
@@ -328,12 +376,12 @@ export class CupomNFCeGenerator {
       }
     }
 
-    // Protocolo
-    if (d.protocolo) {
+    // Protocolo (espelho: nunca)
+    if (d.protocolo && !this.espelho) {
       doc.text(`Protocolo: ${d.protocolo}`, M, y, { width: W, align: 'center' });
       y += LHS;
     }
-    if (d.dataAutorizacao) {
+    if (d.dataAutorizacao && !this.espelho) {
       doc.text(`Autorizacao: ${d.dataAutorizacao}`, M, y, { width: W, align: 'center' });
       y += LHS;
     }
@@ -342,7 +390,15 @@ export class CupomNFCeGenerator {
   }
 
   private async qrCode(doc: PdfDoc, d: CupomData, y: number): Promise<number> {
-    if (!d.qrCodeUrl) return y;
+    // Espelho: sem QR (exige chave + CSC válidos) — aviso no lugar.
+    if (this.espelho || !d.qrCodeUrl) {
+      if (this.espelho) {
+        doc.font('Helvetica').fontSize(5).fillColor('#666666');
+        doc.text('(sem QR Code — espelho nao e valido como cupom)', M, y, { width: W, align: 'center' });
+        y += LHS;
+      }
+      return y;
+    }
 
     try {
       const qrLib = await loadQRCode();
@@ -374,6 +430,17 @@ export class CupomNFCeGenerator {
       const info = d.informacoesComplementares.substring(0, 200);
       doc.text(info, M, y, { width: W, align: 'center' });
       y += Math.ceil(info.length / 40) * 6 + 2;
+    }
+    // Espelho: faixa final inseparável (sem QR/chave/protocolo acima).
+    if (this.espelho) {
+      doc.font('Helvetica-Bold').fontSize(7).fillColor('#000000');
+      doc.text('ESPELHO — SEM VALOR FISCAL', M, y, { width: W, align: 'center' });
+      y += 10;
+      doc.font('Helvetica').fontSize(5);
+      doc.text(
+        `Pre-visualizacao do rascunho — nao autoriza circulacao de mercadoria, nao comprova operacao. ${this.detalheEspelho}`,
+        M, y, { width: W, align: 'center' }
+      );
     }
   }
 

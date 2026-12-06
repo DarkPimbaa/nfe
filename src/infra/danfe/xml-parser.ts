@@ -152,9 +152,14 @@ const FORMA_PAGAMENTO: Record<string, string> = {
   '99': 'Outros'
 };
 
-export function parseNFeXml(xml: string): DanfeData {
+export interface ParseEspelhoOpcoes {
+  /** Espelho: Id pode ser marcador não-numérico; chave sai vazia. */
+  espelho?: boolean;
+}
+
+export function parseNFeXml(xml: string, opts?: ParseEspelhoOpcoes): DanfeData {
   const chaveAcesso = extractAttr(xml, 'infNFe', 'Id')?.replace('NFe', '') ?? '';
-  if (!chaveAcesso || chaveAcesso.length !== 44) {
+  if (!opts?.espelho && (!chaveAcesso || chaveAcesso.length !== 44)) {
     throw new NFeError('XML invalido: chave de acesso nao encontrada em infNFe[@Id]');
   }
 
@@ -177,7 +182,8 @@ export function parseNFeXml(xml: string): DanfeData {
   const vol = extractBlock(transp, 'vol');
 
   return {
-    chaveAcesso,
+    // Espelho: nunca carrega chave (marcador ou calculada é descartada).
+    chaveAcesso: opts?.espelho ? '' : chaveAcesso,
     naturezaOperacao: xmlTag(ide, 'natOp') ?? '',
     numero: xmlTag(ide, 'nNF') ?? '',
     serie: xmlTag(ide, 'serie') ?? '',

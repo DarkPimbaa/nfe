@@ -45,3 +45,27 @@ describe('GerarDanfeUseCase', () => {
     );
   });
 });
+
+describe('GerarDanfeUseCase executarEspelho (R14)', () => {
+  it('espelho 55: gera sem chave/protocolo/QR e nao exige XML', async () => {
+    const { parseNFeXml } = await import('@nfe/infra/danfe/xml-parser');
+    const { SAMPLE_NFE_XML } = await import('./sample-nfe');
+    const base = parseNFeXml(SAMPLE_NFE_XML);
+    const useCase = new (await import('@nfe/application/use-cases/GerarDanfeUseCase')).GerarDanfeUseCase();
+    const pdf = await useCase.executarEspelho(base, 'pendencia 1');
+    assert.ok(Buffer.isBuffer(pdf));
+    assert.ok(pdf.length > 0);
+    assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
+  });
+
+  it('espelho 65: gera sem chave/QR/protocolo', async () => {
+    const { parseNFeXml } = await import('@nfe/infra/danfe/xml-parser');
+    const { SAMPLE_NFE_XML } = await import('./sample-nfe');
+    const base = parseNFeXml(SAMPLE_NFE_XML);
+    const useCase = new (await import('@nfe/application/use-cases/GerarCupomUseCase')).GerarCupomUseCase();
+    const pdf = await useCase.executarEspelho({ ...base, qrCodeUrl: 'https://x', urlChave: 'https://y' }, 'pendencia 2');
+    assert.ok(Buffer.isBuffer(pdf));
+    assert.ok(pdf.length > 0);
+    assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
+  });
+});

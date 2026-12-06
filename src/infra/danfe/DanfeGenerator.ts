@@ -18,6 +18,11 @@ interface PdfDoc {
   lineTo(x: number, y: number): PdfDoc;
   dash(length: number, options?: Record<string, unknown>): PdfDoc;
   undash(): PdfDoc;
+  save(): PdfDoc;
+  restore(): PdfDoc;
+  rotate(angle: number, options?: Record<string, unknown>): PdfDoc;
+  switchToPage(n: number): PdfDoc;
+  bufferedPageRange(): { start: number; count: number };
 }
 
 const M = 28;
@@ -41,9 +46,21 @@ async function loadPdfKit(): Promise<new (options: Record<string, unknown>) => P
   }
 }
 
+export interface DanfeEspelhoOpcoes {
+  /** Pré-visualização sem valor fiscal: tarja + sem chave/protocolo/QR/canhoto. */
+  espelho?: boolean;
+  /** Linha do rodapé do espelho (ex.: "pendência 12 · gerado em …"). */
+  detalhe?: string;
+}
+
 export class DanfeGenerator {
-  async generate(data: DanfeData): Promise<Buffer> {
+  private espelho = false;
+  private detalheEspelho = '';
+
+  async generate(data: DanfeData, opts?: DanfeEspelhoOpcoes): Promise<Buffer> {
     const PDFDocument = await loadPdfKit();
+    this.espelho = opts?.espelho === true;
+    this.detalheEspelho = opts?.detalhe ?? '';
     return new Promise((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', margin: M, bufferPages: true });
       const chunks: Buffer[] = [];
@@ -52,6 +69,7 @@ export class DanfeGenerator {
       doc.on('error', reject);
       try {
         this.renderPage(doc, data);
+        if (this.espelho) this.carimbarEspelho(doc);
         doc.end();
       } catch (err) {
         reject(err);
@@ -59,9 +77,28 @@ export class DanfeGenerator {
     });
   }
 
+  /** Tarja + marca d'água + rodapé do espelho em TODAS as páginas. */
+  private carimbarEspelho(doc: PdfDoc): void {
+    const range = doc.bufferedPageRange();
+    for (let i = range.start; i < range.start + range.count; i++) {
+      doc.switchToPage(i);
+      doc.save();
+      doc.rotate(-45, { origin: [297.64, 420.94] });
+      doc.fontSize(64).font('Helvetica-Bold').fillColor('#DDDDDD');
+      doc.text('ESPELHO — SEM VALOR FISCAL', -60, 400, { width: 720, align: 'center' });
+      doc.restore();
+      doc.fontSize(FS).font('Helvetica').fillColor('#000000');
+      doc.text(
+        `ESPELHO — SEM VALOR FISCAL · ${this.detalheEspelho}`,
+        M, PH - M + 4, { width: W, align: 'center' }
+      );
+    }
+  }
+
   private renderPage(doc: PdfDoc, d: DanfeData): void {
     let y = M;
-    y = this.canhoto(doc, d, y);
+    // Espelho: faixa de aviso no lugar do canhoto (vedado no espelho).
+    y = this.espelho ? this.faixaEspelho(doc, y) : this.canhoto(doc, d, y);
     y = this.cabecalho(doc, d, y);
     y = this.naturezaProtocolo(doc, d, y);
     y = this.ieRow(doc, d, y);
@@ -73,6 +110,20 @@ export class DanfeGenerator {
     y += 2; y = this.transportador(doc, d, y);
     y += 2; y = this.produtos(doc, d, y);
     y += 2; this.dadosAdicionais(doc, d, y);
+  }
+
+  // === FAIXA DO ESPELHO (substitui o canhoto, vedado) ===
+  private faixaEspelho(doc: PdfDoc, y: number): number {
+    const h = 44;
+    this.box(doc, M, y, W, h);
+    doc.fontSize(FL).font('Helvetica-Bold');
+    doc.text('ESPELHO — SEM VALOR FISCAL', M, y + 4, { width: W, align: 'center' });
+    doc.fontSize(FS).font('Helvetica');
+    doc.text(
+      'Pré-visualização do rascunho — não autoriza circulação de mercadoria, não comprova operação, não substitui DANFE/cupom.',
+      M + P, y + 24, { width: W - P * 2, align: 'center' }
+    );
+    return y + h + 4;
   }
 
   // === CANHOTO ===
@@ -134,13 +185,19 @@ export class DanfeGenerator {
     ].filter(Boolean).join('\n');
     doc.text(emitEnder, M + P, y + 28, { width: c1 - P * 2 });
 
-    // Col 2: DANFE
+    // Col 2: DANFE (espelho: título e qualificante trocados)
     const x2 = M + c1;
     this.box(doc, x2, y, c2, h);
     doc.fontSize(FL).font('Helvetica-Bold');
-    doc.text('DANFE', x2, y + 6, { width: c2, align: 'center' });
-    doc.fontSize(FS).font('Helvetica');
-    doc.text('Documento Auxiliar da Nota\nFiscal Eletronica', x2, y + 22, { width: c2, align: 'center' });
+    if (this.espelho) {
+      doc.text('ESPELHO', x2, y + 6, { width: c2, align: 'center' });
+      doc.fontSize(FS).font('Helvetica');
+      doc.text('Sem valor fiscal\nPre-visualizacao', x2, y + 22, { width: c2, align: 'center' });
+    } else {
+      doc.text('DANFE', x2, y + 6, { width: c2, align: 'center' });
+      doc.fontSize(FS).font('Helvetica');
+      doc.text('Documento Auxiliar da Nota\nFiscal Eletronica', x2, y + 22, { width: c2, align: 'center' });
+    }
 
     doc.fontSize(F).font('Helvetica');
     const isEntrada = d.tipoOperacao === 'ENTRADA';
@@ -152,21 +209,28 @@ export class DanfeGenerator {
     doc.text(isEntrada ? '0' : '1', x2 + c2 - 25, boxY, { width: 14, align: 'center' });
 
     doc.fontSize(F).font('Helvetica-Bold');
-    doc.text(`N. ${numFmt(d.numero)}`, x2, y + 66, { width: c2, align: 'center' });
+    doc.text(`N. ${this.espelho ? '— (nao reservado)' : numFmt(d.numero)}`, x2, y + 66, { width: c2, align: 'center' });
     doc.text(`Serie ${d.serie.padStart(3, '0')}`, x2, y + 76, { width: c2, align: 'center' });
     doc.fontSize(FS).font('Helvetica');
     doc.text('Folha 1/1', x2, y + 84, { width: c2, align: 'center' });
 
-    // Col 3: Barcode + Chave
+    // Col 3: Barcode + Chave (espelho: suprimidos, nunca chave falsa)
     const x3 = M + c1 + c2;
     this.box(doc, x3, y, c3, h);
-    this.renderBarcode(doc, d.chaveAcesso, x3 + 10, y + 6, c3 - 20, 28);
+    if (this.espelho) {
+      doc.fontSize(F).font('Helvetica');
+      doc.text('— (nao reservada)', x3 + P, y + 48, { width: c3 - P * 2 });
+    } else {
+      this.renderBarcode(doc, d.chaveAcesso, x3 + 10, y + 6, c3 - 20, 28);
+    }
 
     doc.fontSize(FS).font('Helvetica-Bold');
     doc.text('CHAVE DE ACESSO', x3 + P, y + 38, {});
     doc.fontSize(F).font('Helvetica');
-    const chave = d.chaveAcesso.replace(/(\d{4})/g, '$1 ').trim();
-    doc.text(chave, x3 + P, y + 48, { width: c3 - P * 2 });
+    if (!this.espelho) {
+      const chave = d.chaveAcesso.replace(/(\d{4})/g, '$1 ').trim();
+      doc.text(chave, x3 + P, y + 48, { width: c3 - P * 2 });
+    }
 
     doc.fontSize(FS).font('Helvetica');
     doc.text('Consulta de autenticidade no portal nacional da NF-e', x3 + P, y + 62, { width: c3 - P * 2 });
@@ -184,7 +248,7 @@ export class DanfeGenerator {
 
     this.box(doc, M + c1, y, c2, RH);
     this.label(doc, 'PROTOCOLO DE AUTORIZACAO DE USO', M + c1 + P, y + P);
-    this.val(doc, `${d.protocolo} - ${d.dataAutorizacao}`, M + c1 + P, y + 12, c2 - P * 2);
+    this.val(doc, this.espelho ? '— (sem protocolo)' : `${d.protocolo} - ${d.dataAutorizacao}`, M + c1 + P, y + 12, c2 - P * 2);
 
     return y + RH;
   }
@@ -236,7 +300,7 @@ export class DanfeGenerator {
 
     this.box(doc, x, y, r1[2], RH);
     this.label(doc, 'DATA DA EMISSAO', x + P, y + P);
-    this.val(doc, d.dataEmissao.split(' ')[0] ?? d.dataEmissao, x + P, y + 12);
+    this.val(doc, this.espelho ? '— (previsao)' : (d.dataEmissao.split(' ')[0] ?? d.dataEmissao), x + P, y + 12);
     y += RH;
 
     // Linha 2
