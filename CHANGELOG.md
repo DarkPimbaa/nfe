@@ -9,6 +9,41 @@ e este projeto adere ao [Versionamento Semantico](https://semver.org/lang/pt-BR/
 
 ### Added
 
+- **(R16)** Falha de comunicacao do `transmitir` expoe a tentativa: novo
+  `SefazComunicacaoError` (`@brasil-fiscal/core`, re-exportado por
+  `@darkpimbaa/nfe`) com `chaveAcesso` (44 digitos, do `Id` do `infNFe`
+  assinado), `xmlEnviado` (o XML assinado — com `infNFeSupl` na NFC-e — que
+  foi ao transporte), `etapa` (`conexao` | `envio` | `resposta`), `definitivo`
+  (HTTP 4xx ou certificado do cliente recusado/expirado/ilegivel no TLS),
+  `httpStatus?`, `cStat?` e `causa` (erro original, tambem em `cause`).
+  Lancado por `TransmitNFeUseCase`/`NFeCore.transmitir` e
+  `RetransmitirContingenciaUseCase`/`NFeCore.retransmitirContingencia` em
+  tudo que acontece do inicio do `transport.send` ate o fim do parse:
+  timeout, ECONNRESET/ECONNREFUSED/DNS, TLS, HTTP fora de 2xx, SOAP sem Body,
+  resposta sem cStat/protNFe e **lote 103/105** (recebido/em processamento,
+  que deixam de ser `SefazRejectError`). Sem a chave nao havia consulta de
+  conciliacao possivel antes de reemitir/contingenciar (duplicidade).
+- **(R16)** `SefazTransportError` (estende `DFeError`): o
+  `NodeHttpSefazTransport` passa a lancar falhas com `etapa` observada
+  (handshake TLS concluido? resposta iniciada?), `httpStatus`, `codigo` de
+  rede (`ETIMEDOUT`, `ECONNRESET`...) e `definitivo`. Mensagens mantidas.
+- **(R16)** `classificarFalhaTransporte(erro)` classifica falha de qualquer
+  `SefazTransport` (inclusive customizado: `code`, `statusCode`/`status`/
+  `response.status`, `cause`).
+- **(R16)** Reenvio de XML ja assinado de emissao normal: novo
+  `RetransmitirAssinadoUseCase` + `NFeCore.retransmitirAssinado(xmlAssinado)`.
+  Aceita tpEmis 1 (modelos 55 e 65) e contingencia (tpEmis != 1 com
+  dhCont/xJust; tpEmis 9 so na 65) e reenvia o `<NFe>` byte-identico, sem
+  rebuild nem reassinatura (infNFeSupl so e inserido na NFC-e que nao o
+  traga). Desfecho tipico: `SefazComunicacaoError` → consulta da
+  `chaveAcesso` responde 217 → reenviar UMA vez o `xmlEnviado`; se a SEFAZ ja
+  tinha processado, responde duplicidade. Mesmo contrato de erro do
+  `transmitir`. `RetransmitirContingenciaUseCase` passa a delegar a ele
+  (continua recusando tpEmis 1, mensagens mantidas).
+- **(R16)** `SefazRejectError.servicoParalisado` (true para cStat 108/109) e
+  os helpers `ehServicoParalisado(cStat)` / `ehLoteSemResultado(cStat)` +
+  `CSTAT_SERVICO_PARALISADO` / `CSTAT_LOTE_SEM_RESULTADO`. 108/109 continuam
+  `SefazRejectError` (contrato R3 inalterado).
 - **(R14)** Espelho sem valor fiscal: `DanfeGenerator.generate(data, { espelho, detalhe })`
   + `CupomNFCeGenerator.generate(data, { espelho, detalhe })` (tarja
   `ESPELHO — SEM VALOR FISCAL` em todas as páginas + marca d'água diagonal +
@@ -45,8 +80,24 @@ display, nunca XML autorizado); `parseNFeXml(xml, { espelho: true })` aceita Id
   sem protocolo ou com cStat != 100 lanca `NFeCompraError` tipado. So
   leitura — sem SEFAZ, sem calculo de imposto.
 
+### Changed
+
+- **(R16)** Contrato de erro do `transmitir`/`retransmitirContingencia`: falha
+  de rede/timeout deixa de propagar o erro original cru e passa a lancar
+  `SefazComunicacaoError` (o original fica em `causa`/`cause`). Quem trata
+  `instanceof SefazRejectError` primeiro e o resto como "sem resposta" nao
+  muda nada; quem comparava a identidade do erro original deve ler `causa`.
+- **(R16)** A chave de acesso e extraida do `infNFe[@Id]` do XML assinado
+  ANTES do envio; XML assinado sem `Id="NFe"+44 digitos` (so possivel com
+  `XmlBuilder`/`XmlSigner` customizado) falha com `NFeError` sem transmitir.
+- **(R16)** Falhas antes do `transport.send` (validacao, build, certificado,
+  assinatura) mantem os tipos atuais, sem chave.
+
 ### Fixed
 
+- **(R16)** Lote 103/105 na autorizacao sincrona nao vira mais rejeicao
+  (`SefazRejectError`): a SEFAZ ainda pode autorizar — agora e
+  `SefazComunicacaoError` com `cStat`, para consultar antes de reemitir.
 - **(R12)** QR Code offline (tpEmis 9) conforme MOC 3.2.2: 4o parametro passa a
   ser o dia da dhEmi (DD, 2 digitos) em vez da dhEmi inteira em hex, e o 7o
   passa a ser o `cIdToken` sem zeros nao significativos (mesma normalizacao do

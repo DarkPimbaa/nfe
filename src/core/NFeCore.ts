@@ -18,6 +18,7 @@ import { ManifestacaoUseCase } from '@nfe/application/use-cases/ManifestacaoUseC
 import { GerarContingenciaUseCase } from '@nfe/application/use-cases/GerarContingenciaUseCase';
 import type { ContingenciaResult } from '@nfe/application/use-cases/GerarContingenciaUseCase';
 import { RetransmitirContingenciaUseCase } from '@nfe/application/use-cases/RetransmitirContingenciaUseCase';
+import { RetransmitirAssinadoUseCase } from '@nfe/application/use-cases/RetransmitirAssinadoUseCase';
 import { GerarDanfeUseCase } from '@nfe/application/use-cases/GerarDanfeUseCase';
 import { NFeEnvironment, TransmitResult, ConsultResult } from '@nfe/core/types';
 import { NFeError } from '@nfe/shared/errors/NFeError';
@@ -154,8 +155,11 @@ export class NFeCore {
    *
    * Contrato de erro (estável, throw-only):
    * - sucesso (cStat 100) → resolve com `{ autorizada: true, protocolo, ... }`;
-   * - rejeição SEFAZ → lança `SefazRejectError` (`cStat`/`xMotivo`/`uf`);
-   * - rede/timeout → propaga o erro original.
+   * - rejeição SEFAZ com cStat final → lança `SefazRejectError` (`cStat`/`xMotivo`/
+   *   `uf`/`xmlEnviado`; 108/109 com `servicoParalisado: true`);
+   * - falha depois de iniciado o envio (rede/timeout/TLS/HTTP fora de 2xx/resposta
+   *   ilegível/lote 103-105) → lança `SefazComunicacaoError` com `chaveAcesso`,
+   *   `xmlEnviado`, `etapa`, `definitivo`, `httpStatus?`, `cStat?` e `causa` (R16).
    * Nunca retorna `{ autorizada: false }` — trate rejeição no `catch` e chame
    * `consultarProtocolo(chave)` antes de reemitir (a numeração pode ter sido consumida).
    */
@@ -226,6 +230,30 @@ export class NFeCore {
    */
   async retransmitirContingencia(xmlAssinado: string): Promise<TransmitResult> {
     const useCase = new RetransmitirContingenciaUseCase({
+      certificate: this.certificate,
+      transport: this.transport,
+      environment: this.environment,
+      uf: this.uf,
+      cIdToken: this.cIdToken,
+      csc: this.csc
+    });
+    return useCase.execute(xmlAssinado);
+  }
+
+  /**
+   * Reenvia um XML JA ASSINADO (emissao normal tpEmis 1 — modelos 55 e 65 — ou
+   * contingencia) sem reconstruir nem reassinar: mesma chave, numero, dhEmi e
+   * DigestValue; o <NFe> segue byte-identico (infNFeSupl inserido so na NFC-e
+   * que nao o traga). Uso tipico: apos `SefazComunicacaoError`, consultar a
+   * `chaveAcesso`; se a consulta responder 217 (nao consta), reenviar UMA vez o
+   * `xmlEnviado` — se a SEFAZ ja tinha processado, ela responde duplicidade.
+   *
+   * Mesmo contrato de erro do `transmitir` (R16): `SefazComunicacaoError` do
+   * inicio do envio ao fim do parse (inclui lote 103/105), `SefazRejectError`
+   * com `xmlEnviado` para cStat final (108/109 com `servicoParalisado`).
+   */
+  async retransmitirAssinado(xmlAssinado: string): Promise<TransmitResult> {
+    const useCase = new RetransmitirAssinadoUseCase({
       certificate: this.certificate,
       transport: this.transport,
       environment: this.environment,

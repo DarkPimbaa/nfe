@@ -120,7 +120,12 @@ function createNFe(transportResponse: string): NFeCore {
     load: async () => fakeCert
   };
   const xmlBuilder: XmlBuilder = { build: () => '<NFe>xml</NFe>' };
-  const xmlSigner: XmlSigner = { sign: () => '<NFe>signed</NFe>' };
+  // XML assinado minimo com infNFe[@Id]: a chave e extraida antes do envio (R16).
+  const xmlSigner: XmlSigner = {
+    sign: () =>
+      '<NFe><infNFe versao="4.00" Id="NFe51240412345678000195550010000000011234567890">' +
+      '</infNFe><Signature/></NFe>'
+  };
 
   return NFeCore.create({
     pfx: Buffer.from('fake'),

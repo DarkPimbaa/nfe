@@ -38,6 +38,18 @@ export { CertificateError } from './shared/errors/CertificateError';
 export { SefazRejectError } from './shared/errors/SefazRejectError';
 export { SchemaValidationError } from './shared/errors/SchemaValidationError';
 export type { FieldError } from './shared/errors/SchemaValidationError';
+export { SefazTransportError } from './shared/errors/SefazTransportError';
+export type {
+  EtapaComunicacao,
+  SefazTransportErrorDetalhes
+} from './shared/errors/SefazTransportError';
+export { SefazComunicacaoError } from './shared/errors/SefazComunicacaoError';
+export type {
+  SefazComunicacaoErrorProps,
+  TentativaTransmissao
+} from './shared/errors/SefazComunicacaoError';
+export { classificarFalhaTransporte } from './shared/errors/classificar-falha-transporte';
+export type { ClassificacaoFalhaTransporte } from './shared/errors/classificar-falha-transporte';
 
 // Helpers
 export {
@@ -49,7 +61,11 @@ export {
   formatCpf,
   cleanCpf,
   generateAccessKey,
-  generateNumericCode
+  generateNumericCode,
+  ehServicoParalisado,
+  ehLoteSemResultado,
+  CSTAT_SERVICO_PARALISADO,
+  CSTAT_LOTE_SEM_RESULTADO
 } from './shared/helpers';
 export type { AccessKeyParams } from './shared/helpers';
 

@@ -708,14 +708,21 @@ writeFileSync('danfe.pdf', pdf);
 ## 11. Tratamento de erros
 
 Contrato do `transmitir`/`execute` (estável, throw-only): cStat 100 resolve com
-`{ autorizada: true }`; qualquer rejeição SEFAZ lança `SefazRejectError`;
-rede/timeout propaga o erro original. Não existe retorno `{ autorizada: false }`.
+`{ autorizada: true }`; rejeição SEFAZ com cStat final lança `SefazRejectError`
+(108/109 com `servicoParalisado: true`); falha de comunicação depois de iniciado o
+envio (rede, timeout, TLS, HTTP fora de 2xx, resposta ilegível, lote 103/105) lança
+`SefazComunicacaoError` com `chaveAcesso`, `xmlEnviado`, `etapa`, `definitivo`,
+`httpStatus?`, `cStat?` e `causa` (R16) — consulte a chave antes de reemitir. Se a
+consulta responder 217 (não consta), `nfe.retransmitirAssinado(error.xmlEnviado)`
+reenvia o mesmo XML assinado, byte-idêntico, com o mesmo contrato de erro.
+Não existe retorno `{ autorizada: false }`.
 
 ```typescript
 import {
   SchemaValidationError,
   CertificateError,
   SefazRejectError,
+  SefazComunicacaoError,
   NFeError
 } from '@darkpimbaa/nfe';
 
@@ -723,7 +730,12 @@ try {
   const result = await transmitir.execute(nfeData);
   console.log(result.autorizada); // sempre true aqui (cStat 100)
 } catch (error) {
-  if (error instanceof CertificateError) {
+  if (error instanceof SefazComunicacaoError) {
+    // Sem resultado final: persista error.chaveAcesso + error.xmlEnviado e
+    // consulte a chave antes de qualquer reemissao. error.definitivo = true
+    // (HTTP 4xx, certificado recusado) indica que repetir nao resolve.
+    console.error(`[${error.etapa}] chave ${error.chaveAcesso}:`, error.message);
+  } else if (error instanceof CertificateError) {
     // Certificado expirado, senha incorreta, arquivo invalido
     console.error('Erro no certificado:', error.message);
   } else if (error instanceof SefazRejectError) {

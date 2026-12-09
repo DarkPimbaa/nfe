@@ -5,6 +5,7 @@ import { RetransmitirContingenciaUseCase } from '@nfe/application/use-cases/Retr
 import { NFeProps } from '@nfe/domain/entities/NFe';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
+import { SefazComunicacaoError } from '@nfe/shared/errors/SefazComunicacaoError';
 import type { CertificateData } from '@nfe/contracts/CertificateProvider';
 import type { SefazRequest, SefazResponse } from '@nfe/contracts/SefazTransport';
 
@@ -362,7 +363,7 @@ describe('RetransmitirContingenciaUseCase', () => {
     );
   });
 
-  it('falha de rede propaga o erro original (nao vira SefazRejectError)', async () => {
+  it('falha de rede vira SefazComunicacaoError com chave/XML e o erro original (R16)', async () => {
     const mocks = offlineMocks();
     const gerar = new GerarContingenciaUseCase({
       xmlBuilder: { build: mocks.build },
@@ -391,9 +392,58 @@ describe('RetransmitirContingenciaUseCase', () => {
     await assert.rejects(
       () => useCase.execute(offline.xmlAssinado),
       (err: unknown) => {
-        assert.strictEqual(err, redeErro);
+        assert.ok(err instanceof SefazComunicacaoError);
+        assert.ok(!(err instanceof SefazRejectError));
+        assert.strictEqual(err.causa, redeErro);
+        assert.strictEqual(err.cause, redeErro);
+        assert.equal(err.chaveAcesso, CHAVE);
+        assert.equal(err.xmlEnviado, offline.xmlAssinado);
+        assert.equal(err.definitivo, false);
         return true;
       }
     );
   });
+
+  for (const cStatLote of ['103', '105']) {
+    it(`lote ${cStatLote} na retransmissao nao vira rejeicao (SefazComunicacaoError com cStat)`, async () => {
+      const mocks = offlineMocks();
+      const gerar = new GerarContingenciaUseCase({
+        xmlBuilder: { build: mocks.build },
+        xmlSigner: { sign: mocks.sign },
+        certificate: { load: async (): Promise<CertificateData> => mockCert },
+        environment: 'homologation',
+        uf: 'MT',
+        cIdToken: '000001',
+        csc: 'CSCTESTE123456'
+      });
+      const offline = await gerar.execute(nfceContingencia());
+
+      let envelope = '';
+      const useCase = new RetransmitirContingenciaUseCase({
+        certificate: { load: async (): Promise<CertificateData> => mockCert },
+        transport: capturingTransport(
+          (req) => {
+            envelope = req.xml;
+          },
+          soapResponse(cStatLote, cStatLote, 'Lote em processamento', CHAVE)
+        ),
+        environment: 'homologation',
+        uf: 'MT',
+        cIdToken: '000001',
+        csc: 'CSCTESTE123456'
+      });
+      await assert.rejects(
+        () => useCase.execute(offline.xmlAssinado),
+        (err: unknown) => {
+          assert.ok(err instanceof SefazComunicacaoError);
+          assert.ok(!(err instanceof SefazRejectError));
+          assert.equal(err.etapa, 'resposta');
+          assert.equal(err.cStat, cStatLote);
+          assert.equal(err.chaveAcesso, CHAVE);
+          assert.ok(envelope.includes(stripDeclaration(err.xmlEnviado)));
+          return true;
+        }
+      );
+    });
+  }
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TransmitNFeUseCase } from '@nfe/application/use-cases/TransmitNFeUseCase';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
+import { SefazComunicacaoError } from '@nfe/shared/errors/SefazComunicacaoError';
 import type { XmlBuilder } from '@nfe/contracts/XmlBuilder';
 import type { XmlSigner } from '@nfe/contracts/XmlSigner';
 import type { CertificateProvider, CertificateData } from '@nfe/contracts/CertificateProvider';
@@ -53,6 +54,11 @@ const fakeCert: CertificateData = {
 
 const fakeNFe = { identificacao: { modelo: '55' } } as unknown as NFeProps;
 
+// XML assinado minimo com infNFe[@Id]: a chave e extraida antes do envio (R16).
+const CHAVE_ASSINADA = '51240412345678000195550010000000011234567890';
+const SIGNED_XML =
+  `<NFe><infNFe versao="4.00" Id="NFe${CHAVE_ASSINADA}"></infNFe><Signature/></NFe>`;
+
 function createMocks(soapResponse: string): {
   xmlBuilder: XmlBuilder;
   xmlSigner: XmlSigner;
@@ -61,7 +67,7 @@ function createMocks(soapResponse: string): {
 } {
   return {
     xmlBuilder: { build: () => '<NFe>xml</NFe>' },
-    xmlSigner: { sign: () => '<NFe>signed</NFe>' },
+    xmlSigner: { sign: () => SIGNED_XML },
     certificate: { load: async () => fakeCert },
     transport: {
       send: async () => ({ xml: soapResponse, statusCode: 200 })
@@ -183,10 +189,11 @@ describe('TransmitNFeUseCase', () => {
     assert.equal(returned, undefined);
   });
 
-  it('deve propagar erro do transport', async () => {
+  it('erro do transport vira SefazComunicacaoError com a chave e o erro original (R16)', async () => {
     const mocks = createMocks('');
+    const original = new Error('Connection refused');
     mocks.transport = {
-      send: async (): Promise<never> => { throw new Error('Connection refused'); }
+      send: async (): Promise<never> => { throw original; }
     };
 
     const useCase = new TransmitNFeUseCase({
@@ -197,7 +204,15 @@ describe('TransmitNFeUseCase', () => {
 
     await assert.rejects(
       () => useCase.execute(fakeNFe),
-      { message: /Connection refused/ }
+      (err: unknown) => {
+        assert.ok(err instanceof SefazComunicacaoError);
+        assert.ok(!(err instanceof SefazRejectError));
+        assert.match(err.message, /Connection refused/);
+        assert.equal(err.causa, original);
+        assert.equal(err.chaveAcesso, CHAVE_ASSINADA);
+        assert.equal(err.xmlEnviado, SIGNED_XML);
+        return true;
+      }
     );
   });
 });

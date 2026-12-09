@@ -128,11 +128,23 @@ UF_CODES['SP'];  // '35'
 ### Erros
 
 ```typescript
-import { DFeError, CertificateError, SefazRejectError } from '@brasil-fiscal/core';
+import {
+  DFeError,
+  CertificateError,
+  SefazRejectError,
+  SefazComunicacaoError,
+  SefazTransportError,
+  classificarFalhaTransporte,
+  ehServicoParalisado,
+  ehLoteSemResultado
+} from '@brasil-fiscal/core';
 
 // DFeError — erro base de todos os documentos fiscais
 // CertificateError — falha no certificado digital
-// SefazRejectError — SEFAZ rejeitou o documento (cStat + xMotivo)
+// SefazRejectError — SEFAZ rejeitou o documento (cStat + xMotivo; servicoParalisado p/ 108/109)
+// SefazComunicacaoError — falha apos iniciado o envio, com chaveAcesso + xmlEnviado da
+//   tentativa, etapa (conexao/envio/resposta), definitivo, httpStatus?, cStat?, causa
+// SefazTransportError — falha do NodeHttpSefazTransport (etapa, definitivo, httpStatus, codigo)
 // SchemaValidationError — XML invalido contra XSD
 ```
 
@@ -170,7 +182,8 @@ src/
     xml/            DefaultXmlSigner, canonicalize (C14N), xml-helper (tag, escapeXml)
     transport/      NodeHttpSefazTransport (mTLS), soap-helper (extractSoapBody)
   shared/
-    errors/         DFeError, CertificateError, SefazRejectError, SchemaValidationError
+    errors/         DFeError, CertificateError, SefazRejectError, SchemaValidationError,
+                    SefazTransportError, SefazComunicacaoError, classificarFalhaTransporte
     helpers/        CNPJ, CPF, mod11, access-key
     constants/      UF_CODES (codigos IBGE)
 ```

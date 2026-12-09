@@ -147,6 +147,7 @@ Utilitarios transversais usados por todas as camadas.
 - `NFeError.ts` — Classe de erro base
 - `SchemaValidationError.ts` — Dados de entrada invalidos
 - `SefazRejectError.ts` — SEFAZ rejeitou a NFe (com codigo e motivo)
+- `SefazComunicacaoError.ts` — falha de comunicacao apos iniciado o envio (chave + XML da tentativa, R16)
 - `CertificateError.ts` — Falha no carregamento/assinatura do certificado
 
 ## Fluxo de Dados
@@ -186,7 +187,9 @@ Erros sao tipados e especificos:
 |------|--------|-------|
 | `SchemaValidationError` | Dados de entrada falham na validacao Zod | Caminho do campo, tipo esperado, valor recebido |
 | `CertificateError` | .pfx nao pode ser carregado ou esta expirado | Detalhes do certificado, data de expiracao |
-| `SefazRejectError` | SEFAZ retorna codigo de rejeicao | cStat (codigo), xMotivo (motivo), UF |
+| `SefazRejectError` | SEFAZ retorna codigo de rejeicao (cStat final; 108/109 com `servicoParalisado`) | cStat (codigo), xMotivo (motivo), UF, xmlEnviado |
+| `SefazComunicacaoError` | Falha do inicio do `transport.send` ao fim do parse: rede, timeout, TLS, HTTP fora de 2xx, resposta ilegivel, lote 103/105 (R16) | chaveAcesso, xmlEnviado, etapa (`conexao`/`envio`/`resposta`), definitivo, httpStatus?, cStat?, causa |
+| `SefazTransportError` | Falha do `NodeHttpSefazTransport` (rede/TLS/HTTP) | etapa, definitivo, httpStatus?, codigo? |
 | `NFeError` | Erro generico da lib | Mensagem, causa opcional |
 
 Todos os erros estendem `NFeError` para facilitar o tratamento generico.

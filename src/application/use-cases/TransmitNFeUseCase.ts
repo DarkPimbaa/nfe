@@ -14,13 +14,11 @@ import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
 import { getAutorizacaoUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
 import { insertInfNFeSupl } from '@nfe/shared/helpers/nfce-qrcode';
 import { getNFCeQRCodeUrl, getNFCeConsultaUrl } from '@nfe/shared/constants/nfce-urls';
-import {
-  buildAutorizacaoEnvelope,
-  extractSoapBody,
-  parseAutorizacaoResponse,
-  SOAP_ACTIONS
-} from '@nfe/infra/sefaz/soap';
 import { stripAccents } from '@nfe/infra/xml/xml-helper';
+import {
+  enviarAutorizacao,
+  extrairChaveAcessoAssinada
+} from '@nfe/application/enviar-autorizacao';
 
 type TransmitDeps = {
   readonly xmlBuilder: XmlBuilder;
@@ -43,9 +41,16 @@ export class TransmitNFeUseCase {
   /**
    * Contrato de erro (estável, throw-only):
    * - resolve com `{ autorizada: true }` quando a SEFAZ retorna cStat 100;
-   * - rejeição SEFAZ (lote cStat != 104 ou protNFe cStat != 100) lança
-   *   `SefazRejectError` com `cStat`, `xMotivo` e `uf` preservados;
-   * - falha de rede/timeout propaga o erro original (não vira `SefazRejectError`).
+   * - rejeição SEFAZ com cStat final (lote != 103/104/105 ou protNFe != 100)
+   *   lança `SefazRejectError` com `cStat`, `xMotivo`, `uf` e `xmlEnviado`;
+   *   108/109 seguem `SefazRejectError` com `servicoParalisado: true`;
+   * - falha DEPOIS de iniciado o `transport.send` (rede, timeout, TLS, HTTP fora
+   *   de 2xx, SOAP sem Body/cStat/protNFe, lote 103/105) lança
+   *   `SefazComunicacaoError` com `chaveAcesso`, `xmlEnviado`, `etapa`,
+   *   `definitivo`, `httpStatus?`, `cStat?` e `causa` (R16) — a SEFAZ pode ter
+   *   autorizado: consulte a chave antes de qualquer reemissão;
+   * - falha ANTES do envio (validação, build, certificado, assinatura) mantém
+   *   o tipo de erro de origem, sem chave.
    * A lib nunca retorna `{ autorizada: false }` nesta versão — quem chama deve
    * tratar rejeição no `catch` e chamar `consultarProtocolo` antes de reemitir.
    */
@@ -80,18 +85,18 @@ export class TransmitNFeUseCase {
       signedXml = this.insertInfNFeSuplBeforeSend(signedXml, nfe, sefazEnv, uf, cIdToken, csc);
     }
 
-    const envelope = buildAutorizacaoEnvelope(signedXml);
+    // R16: a chave sai do XML assinado ANTES do envio — sem ela uma falha de
+    // comunicacao seria irreconciliavel (a consulta e por chave).
+    const chaveAcesso = extrairChaveAcessoAssinada(signedXml);
 
-    const response = await transport.send({
+    const result = await enviarAutorizacao({
+      transport,
       url,
-      soapAction: SOAP_ACTIONS.NFeAutorizacao4,
-      xml: envelope,
       pfx: cert.pfx,
-      password: cert.password
+      password: cert.password,
+      chaveAcesso,
+      xmlEnviado: signedXml
     });
-
-    const body = extractSoapBody(response.xml);
-    const result = parseAutorizacaoResponse(body);
 
     if (result.cStat === '100') {
       const nfeProc = this.buildNfeProc(signedXml, result.xmlProtocolado);

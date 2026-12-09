@@ -517,23 +517,50 @@ validator.validate(xmlConsulta, 'consultaStatus');
 ### Tratamento de erros
 
 Contrato do `transmitir` (estável, throw-only): sucesso (cStat 100) resolve com
-`{ autorizada: true }`; rejeição SEFAZ lança `SefazRejectError` com `cStat`/`xMotivo`;
-falha de rede/timeout propaga o erro original. A lib **nunca retorna
-`{ autorizada: false }`** — trate a nota rejeitada no `catch` e chame
-`consultarProtocolo(chave)` antes de reemitir.
+`{ autorizada: true }`; rejeição SEFAZ com cStat final lança `SefazRejectError` com
+`cStat`/`xMotivo`/`xmlEnviado` (108/109 com `servicoParalisado: true`); falha de
+comunicação depois de iniciado o envio lança `SefazComunicacaoError` com a chave e o
+XML assinado da tentativa (R16). A lib **nunca retorna `{ autorizada: false }`** —
+trate no `catch` e chame `consultarProtocolo(chave)` antes de reemitir.
+
+| Situação | Erro | `etapa` | `definitivo` |
+|---|---|---|---|
+| Validação, build, certificado, assinatura (antes do envio) | tipo atual (`NFeError`, `CertificateError`...) — sem chave | — | — |
+| DNS, porta recusada, falha antes do handshake TLS | `SefazComunicacaoError` | `conexao` | `false` |
+| Certificado do cliente recusado/expirado/ilegível no TLS | `SefazComunicacaoError` | `conexao` | `true` |
+| Timeout ou conexão derrubada sem resposta | `SefazComunicacaoError` | `envio` | `false` |
+| HTTP 5xx (e 1xx/3xx) | `SefazComunicacaoError` + `httpStatus` | `resposta` | `false` |
+| HTTP 4xx | `SefazComunicacaoError` + `httpStatus` | `resposta` | `true` |
+| Resposta interrompida, SOAP sem Body, sem cStat/protNFe | `SefazComunicacaoError` | `resposta` | `false` |
+| Lote 103/105 (recebido/em processamento) | `SefazComunicacaoError` + `cStat` | `resposta` | `false` |
+| Serviço paralisado 108/109 | `SefazRejectError` (`servicoParalisado: true`) | — | — |
+| Demais cStat finais (rejeição/denegação) | `SefazRejectError` | — | — |
+
+Para reenviar a MESMA nota depois de uma consulta inconclusiva (ex.: a consulta da
+`chaveAcesso` respondeu 217 — não consta), use `nfe.retransmitirAssinado(error.xmlEnviado)`:
+o `<NFe>` vai byte-idêntico (mesma chave, número e assinatura), com o mesmo contrato de erro.
 
 ```typescript
-import { SefazRejectError, CertificateError, NFeError } from '@darkpimbaa/nfe';
+import {
+  SefazRejectError,
+  SefazComunicacaoError,
+  CertificateError,
+  NFeError
+} from '@darkpimbaa/nfe';
 
 try {
   const result = await nfe.transmitir(nfeData);
   console.log(result.autorizada); // sempre true aqui (cStat 100)
 } catch (error) {
-  if (error instanceof CertificateError) {
-    console.error('Certificado:', error.message);
+  if (error instanceof SefazComunicacaoError) {
+    // A SEFAZ pode ter autorizado: guarde chave + XML e CONSULTE antes de reemitir.
+    console.error(error.etapa, error.definitivo, error.chaveAcesso);
+    const consulta = await nfe.consultarProtocolo(error.chaveAcesso);
   } else if (error instanceof SefazRejectError) {
     // Nota rejeitada (ex: 539 duplicidade): não reemitir sem consultar antes.
-    console.error(`[${error.cStat}] ${error.xMotivo}`);
+    console.error(`[${error.cStat}] ${error.xMotivo}`, error.servicoParalisado);
+  } else if (error instanceof CertificateError) {
+    console.error('Certificado:', error.message);
   } else if (error instanceof NFeError) {
     console.error('Erro:', error.message);
   }
