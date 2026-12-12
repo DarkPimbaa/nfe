@@ -294,7 +294,9 @@ function buildRetTrib(nfe: NFeProps): string {
 export function buildTotais(nfe: NFeProps): string {
   const a = acumular(nfe);
 
-  // O ST e o FCP entram no total da nota; a desoneracao e deduzida.
+  // O ST e o FCP da ST entram no total da nota; a desoneracao e deduzida.
+  // O FCP proprio (vFCP) NAO entra: ja esta dentro do preco, como o ICMS
+  // proprio — soma-lo da rejeicao 610.
   const vNF =
     a.vProd -
     a.vDesc +
@@ -303,7 +305,6 @@ export function buildTotais(nfe: NFeProps): string {
     a.vIPI +
     a.vOutro +
     a.vST +
-    a.vFCP +
     a.vFCPST +
     a.vII -
     a.vICMSDeson;
