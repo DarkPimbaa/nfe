@@ -64,8 +64,10 @@ export {
   generateNumericCode,
   ehServicoParalisado,
   ehLoteSemResultado,
+  ehAutorizacaoDeUso,
   CSTAT_SERVICO_PARALISADO,
-  CSTAT_LOTE_SEM_RESULTADO
+  CSTAT_LOTE_SEM_RESULTADO,
+  CSTAT_AUTORIZACAO_USO
 } from './shared/helpers';
 export type { AccessKeyParams } from './shared/helpers';
 

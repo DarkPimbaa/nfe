@@ -1,5 +1,6 @@
 import { CertificateProvider } from '@nfe/contracts/CertificateProvider';
 import { SefazTransport } from '@nfe/contracts/SefazTransport';
+import { ehAutorizacaoDeUso } from '@brasil-fiscal/core';
 import { ConsultResult, NFeEnvironment } from '@nfe/core/types';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
@@ -53,13 +54,16 @@ export class ConsultProtocolUseCase {
     const body = extractSoapBody(response.xml);
     const result = parseConsultaResponse(body);
 
-    if (result.cStat === '100' || result.cStat === '101') {
+    // Documento existente na SEFAZ: autorizado (100, 120 com alerta, 150 fora
+    // de prazo) ou cancelado (101). O chamador decide pelo `codigoStatus`.
+    if (ehAutorizacaoDeUso(result.cStat) || result.cStat === '101') {
       return {
         codigoStatus: result.cStat,
         motivo: result.xMotivo,
         protocolo: result.nProt,
         dataAutorizacao: result.dhRecbto ? new Date(result.dhRecbto) : undefined,
-        xmlProtocolo: result.xmlProtocolo
+        xmlProtocolo: result.xmlProtocolo,
+        alertas: result.alertas
       };
     }
 

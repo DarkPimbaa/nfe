@@ -1,6 +1,7 @@
 import { CertificateProvider } from '@nfe/contracts/CertificateProvider';
 import { SefazTransport } from '@nfe/contracts/SefazTransport';
 import { NFeError } from '@nfe/shared/errors/NFeError';
+import { ehAutorizacaoDeUso } from '@brasil-fiscal/core';
 import { TransmitResult, NFeEnvironment } from '@nfe/core/types';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
 import { getAutorizacaoUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
@@ -40,7 +41,7 @@ function toSefazEnv(env: NFeEnvironment): SefazEnvironment {
  * (modelo 65), o bloco e inserido como no envio normal (exige cIdToken/csc).
  *
  * Contrato de erro (estavel, throw-only, igual ao transmitir — R16):
- * - sucesso (cStat 100) resolve com `{ autorizada: true, protocolo, ... }`;
+ * - sucesso (cStat 100, 120 ou 150) resolve com `{ autorizada: true, protocolo, ... }`;
  * - rejeicao SEFAZ com cStat final lanca `SefazRejectError` com
  *   `cStat`/`xMotivo`/`uf` e o XML enviado em `xmlEnviado` (108/109 com
  *   `servicoParalisado: true`);
@@ -92,7 +93,9 @@ export class RetransmitirAssinadoUseCase {
       xmlEnviado: xmlToSend
     });
 
-    if (result.cStat === '100') {
+    // Autorizacao de uso = 100, 120 (com alerta) ou 150 (fora de prazo — o
+    // caso tipico do reenvio: B09-20 na NF-e 55, B09-40 na contingencia).
+    if (ehAutorizacaoDeUso(result.cStat)) {
       const nfeProc = this.buildNfeProc(xmlToSend, result.xmlProtocolado);
 
       return {
@@ -102,7 +105,8 @@ export class RetransmitirAssinadoUseCase {
         codigoStatus: result.cStat,
         motivo: result.xMotivo,
         xmlProtocolado: nfeProc,
-        dataAutorizacao: result.dhRecbto ? new Date(result.dhRecbto) : undefined
+        dataAutorizacao: result.dhRecbto ? new Date(result.dhRecbto) : undefined,
+        alertas: result.alertas
       };
     }
 

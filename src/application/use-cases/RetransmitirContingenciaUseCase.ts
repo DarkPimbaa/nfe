@@ -16,7 +16,9 @@ type RetransmitirContingenciaDeps = RetransmitirAssinadoDeps;
  *
  * E o `RetransmitirAssinadoUseCase` restrito a contingencia (recusa tpEmis 1).
  * Contrato de erro (estavel, throw-only, igual ao transmitir):
- * - sucesso (cStat 100) resolve com `{ autorizada: true, protocolo, ... }`;
+ * - sucesso (cStat 100, 120 ou 150 — 150 e o retorno da contingencia
+ *   transmitida apos 24 horas, regra B09-40) resolve com
+ *   `{ autorizada: true, protocolo, ... }`;
  * - rejeicao SEFAZ com cStat final lanca `SefazRejectError` com
  *   `cStat`/`xMotivo`/`uf` e o XML enviado em `xmlEnviado` (108/109 com
  *   `servicoParalisado: true`);

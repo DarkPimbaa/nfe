@@ -9,7 +9,13 @@ export type {
   InutilizaInput,
   ManifestacaoInput
 } from './core/NFeCore';
-export type { NFeConfig, NFeEnvironment, TransmitResult, ConsultResult } from './core/types';
+export type {
+  NFeConfig,
+  NFeEnvironment,
+  TransmitResult,
+  ConsultResult,
+  AlertaSefaz
+} from './core/types';
 
 // Domain entities
 export { NFe } from './domain/entities/NFe';
@@ -244,8 +250,10 @@ export {
   classificarFalhaTransporte,
   ehServicoParalisado,
   ehLoteSemResultado,
+  ehAutorizacaoDeUso,
   CSTAT_SERVICO_PARALISADO,
-  CSTAT_LOTE_SEM_RESULTADO
+  CSTAT_LOTE_SEM_RESULTADO,
+  CSTAT_AUTORIZACAO_USO
 } from '@brasil-fiscal/core';
 export type {
   FieldError,

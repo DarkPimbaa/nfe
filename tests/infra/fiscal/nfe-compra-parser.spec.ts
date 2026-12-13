@@ -166,7 +166,19 @@ describe('parseNFeCompra', () => {
     );
   });
 
-  it('rejeita XML com cStat diferente de 100', () => {
+  // 150 (fora de prazo) e 120 (com alerta) tambem sao autorizacao de uso
+  // (NT 2026.002 v1.00, item 2.1): a nota do fornecedor e valida.
+  for (const cStat of ['150', '120']) {
+    it(`aceita XML com protocolo de autorizacao ${cStat}`, () => {
+      const xml = SAMPLE_NFE_COMPRA_XML.replace('<cStat>100</cStat>', `<cStat>${cStat}</cStat>`);
+      const compra = parseNFeCompra(xml);
+      assert.equal(compra.cStat, cStat);
+      assert.match(compra.chaveAcesso, /^\d{44}$/);
+      assert.ok(compra.itens.length > 0);
+    });
+  }
+
+  it('rejeita XML com cStat que nao e autorizacao de uso', () => {
     const rejeitada = SAMPLE_NFE_COMPRA_XML.replace('<cStat>100</cStat>', '<cStat>110</cStat>');
     assert.throws(
       () => parseNFeCompra(rejeitada),

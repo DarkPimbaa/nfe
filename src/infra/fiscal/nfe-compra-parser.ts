@@ -1,3 +1,4 @@
+import { ehAutorizacaoDeUso } from '@brasil-fiscal/core';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 
 export type NFeCompraErrorCode =
@@ -11,7 +12,7 @@ export type NFeCompraErrorCode =
  * - XML_INVALIDO: sem <infNFe> ou sem chave de 44 digitos;
  * - ASSINATURA_AUSENTE: sem <Signature> (ou sem DigestValue/SignatureValue);
  * - PROTOCOLO_AUSENTE: sem <protNFe> (XML ainda nao autorizado);
- * - NAO_AUTORIZADA: <protNFe> com cStat diferente de 100.
+ * - NAO_AUTORIZADA: <protNFe> com cStat que nao e autorizacao de uso (100/120/150).
  */
 export class NFeCompraError extends NFeError {
   public readonly codigo: NFeCompraErrorCode;
@@ -266,7 +267,8 @@ export type NFeCompra = {
  * quando vier no XML (sem inferencia pelo NCM).
  *
  * Falhas sao sempre `NFeCompraError` tipado (nunca null silencioso):
- * sem assinatura valida, sem protocolo ou com cStat diferente de 100.
+ * sem assinatura valida, sem protocolo ou com cStat que nao e autorizacao
+ * de uso (100, 120 ou 150).
  */
 export function parseNFeCompra(xml: string): NFeCompra {
   if (!xml || !xml.includes('<infNFe')) {
@@ -308,7 +310,8 @@ export function parseNFeCompra(xml: string): NFeCompra {
       'XML sem protocolo de autorizacao: <cStat> nao encontrado em <protNFe>'
     );
   }
-  if (cStat !== '100') {
+  // Autorizacao de uso = 100, 120 (com alerta) ou 150 (fora de prazo).
+  if (!ehAutorizacaoDeUso(cStat)) {
     const xMotivo = xmlTag(protNFe, 'xMotivo') ?? 'NFe nao autorizada';
     throw new NFeCompraError(
       'NAO_AUTORIZADA',

@@ -190,8 +190,12 @@ writeFileSync('cupom.pdf', pdf);
 
 ```typescript
 const result = await nfe.consultarProtocolo('51240412345678000195550010000000011234567890');
-console.log(result.codigoStatus); // '100'
+console.log(result.codigoStatus); // '100', '120' (com alerta) ou '150' (fora de prazo)
 ```
+
+Autorizacao de uso eh `cStat` 100, 120 e 150 — use `ehAutorizacaoDeUso(cStat)`
+(ou `result.autorizada` no `transmitir`) em vez de comparar com `'100'`. As
+mensagens da SEFAZ (`cMsg`/`xMsg`) vem em `result.alertas`.
 
 ### Cancelar NFe
 

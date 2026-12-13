@@ -95,6 +95,23 @@ display, nunca XML autorizado); `parseNFeXml(xml, { espelho: true })` aceita Id
 
 ### Fixed
 
+- **(R19)** Autorizacao de uso eh `cStat` 100, 120 e 150 (NT 2026.002 v1.00,
+  lida; o texto da v1.11 nao foi conferido).
+  Antes so o 100 autorizava: 150 ("autorizado o uso, fora de prazo" — NF-e 55
+  transmitida mais de 7 dias depois da emissao, B09-20; NFC-e de contingencia
+  transmitida depois de 24 h, B09-40) e 120 ("autorizado o uso, com alerta")
+  viravam `SefazRejectError`, e o consumidor tratava nota valida como
+  rejeitada. Agora `transmitir`, `retransmitirAssinado` e
+  `retransmitirContingencia` devolvem `autorizada: true` com o `codigoStatus`
+  real e `alertas` (`cMsg`/`xMsg` do protocolo); `consultarProtocolo` devolve
+  150/120 como autorizada; o parser de compra aceita protocolo 100/120/150.
+  Novos exports: `CSTAT_AUTORIZACAO_USO`, `ehAutorizacaoDeUso`, tipo
+  `AlertaSefaz`. **Consumidor:** nao compare `codigoStatus === '100'`.
+- **(R19)** `consultarProtocolo` le a situacao ATUAL no `cStat` do topo do
+  `retConsSitNFe`, nao no do `protNFe`: nota cancelada (101) nao volta mais
+  como autorizada so porque o protocolo de autorizacao vem dentro da
+  resposta. Com o topo em autorizacao, vale o codigo do protocolo (150/120).
+
 - **(R16)** Lote 103/105 na autorizacao sincrona nao vira mais rejeicao
   (`SefazRejectError`): a SEFAZ ainda pode autorizar — agora e
   `SefazComunicacaoError` com `cStat`, para consultar antes de reemitir.

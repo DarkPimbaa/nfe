@@ -1,3 +1,4 @@
+import { ehAutorizacaoDeUso } from '@brasil-fiscal/core';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 
 const NFE_NAMESPACE = 'http://www.portalfiscal.inf.br/nfe';
@@ -71,6 +72,18 @@ export function extractSoapBody(soapXml: string): string {
   return match[1].trim();
 }
 
+/**
+ * Mensagem da SEFAZ ao emissor no protocolo (protNFe: pares cMsg/xMsg, ate 5
+ * ocorrencias no leiaute). No cStat 120 sao os ALERTAS da autorizacao (NT
+ * 2026.002 v1.00, item 2.3): alerta nao e rejeicao, a nota foi autorizada e
+ * nao precisa ser corrigida. O leiaute permite o par em qualquer protocolo —
+ * a lib devolve sempre que vier; so e "alerta" quando o cStat for 120.
+ */
+export type AlertaSefaz = {
+  readonly codigo: string;
+  readonly mensagem: string;
+};
+
 export type AutorizacaoResult = {
   readonly cStat: string;
   readonly xMotivo: string;
@@ -78,6 +91,8 @@ export type AutorizacaoResult = {
   readonly dhRecbto?: string;
   readonly chNFe?: string;
   readonly xmlProtocolado?: string;
+  /** Alertas do protocolo (cMsg/xMsg); ausente quando a SEFAZ nao mandou nenhum. */
+  readonly alertas?: readonly AlertaSefaz[];
 };
 
 /**
@@ -112,7 +127,8 @@ export function parseAutorizacaoResponse(body: string): AutorizacaoResult {
     nProt: extractTag(proto, 'nProt') ?? undefined,
     dhRecbto: extractTag(proto, 'dhRecbto') ?? undefined,
     chNFe: extractTag(proto, 'chNFe') ?? undefined,
-    xmlProtocolado: protNFe[0] ? `<protNFe versao="4.00">${proto}</protNFe>` : undefined
+    xmlProtocolado: protNFe[0] ? `<protNFe versao="4.00">${proto}</protNFe>` : undefined,
+    alertas: extractAlertas(proto)
   };
 }
 
@@ -123,6 +139,10 @@ export type ConsultaResult = {
   readonly dhRecbto?: string;
   /** Bloco <protNFe> completo (p/ montar o nfeProc em conciliações). */
   readonly xmlProtocolo?: string;
+  /** cStat do protocolo de autorizacao (protNFe), quando a resposta o traz. */
+  readonly cStatProtocolo?: string;
+  /** Alertas do protocolo (cMsg/xMsg); ausente quando a SEFAZ nao mandou nenhum. */
+  readonly alertas?: readonly AlertaSefaz[];
 };
 
 /**
@@ -131,20 +151,54 @@ export type ConsultaResult = {
  */
 export function parseConsultaResponse(body: string): ConsultaResult {
   const protNFe = body.match(/(<protNFe[^>]*>[\s\S]*?<\/protNFe>)/);
+  const protocolo = protNFe ? protNFe[1] : null;
 
-  const source = protNFe ? protNFe[1] : body;
-  const cStat = extractTag(source, 'cStat');
+  // O cStat do retConsSitNFe (topo) e a SITUACAO ATUAL da nota; o do protNFe
+  // e o do protocolo ORIGINAL de autorizacao. Nota cancelada vem com 101 no
+  // topo e o protocolo de autorizacao (100/150) dentro — ler o cStat do
+  // protocolo faria a nota cancelada voltar como autorizada.
+  const topo = body
+    .replace(/<protNFe[^>]*>[\s\S]*?<\/protNFe>/g, '')
+    .replace(/<retCancNFe[^>]*>[\s\S]*?<\/retCancNFe>/g, '')
+    .replace(/<procEventoNFe[^>]*>[\s\S]*?<\/procEventoNFe>/g, '');
+  const cStatTopo = extractTag(topo, 'cStat');
+  const cStatProtocolo = protocolo ? extractTag(protocolo, 'cStat') : null;
+
+  // Situacao "autorizada" com protocolo tambem de autorizacao: vale o codigo
+  // do protocolo, que e o especifico (150 fora de prazo, 120 com alerta).
+  // Qualquer outra situacao (101 cancelada, 110 denegada, 217...) vale a do topo.
+  const usaProtocolo =
+    cStatProtocolo !== null &&
+    (cStatTopo === null ||
+      (ehAutorizacaoDeUso(cStatTopo) && ehAutorizacaoDeUso(cStatProtocolo)));
+  const cStat = usaProtocolo ? cStatProtocolo : cStatTopo;
   if (!cStat) {
     throw new NFeError('Resposta de consulta sem cStat');
   }
+  const origemMotivo = usaProtocolo && protocolo ? protocolo : topo;
 
   return {
     cStat,
-    xMotivo: extractTag(source, 'xMotivo') ?? 'Motivo desconhecido',
-    nProt: extractTag(source, 'nProt') ?? undefined,
-    dhRecbto: extractTag(source, 'dhRecbto') ?? undefined,
-    xmlProtocolo: protNFe ? protNFe[1] : undefined
+    xMotivo: extractTag(origemMotivo, 'xMotivo') ?? 'Motivo desconhecido',
+    nProt: extractTag(protocolo ?? topo, 'nProt') ?? undefined,
+    dhRecbto: extractTag(protocolo ?? topo, 'dhRecbto') ?? undefined,
+    xmlProtocolo: protocolo ?? undefined,
+    cStatProtocolo: cStatProtocolo ?? undefined,
+    alertas: protocolo ? extractAlertas(protocolo) : undefined
   };
+}
+
+/**
+ * Pares cMsg/xMsg do protocolo, na ordem em que vieram. Devolve `undefined`
+ * quando nao ha alerta (o campo fica ausente do resultado).
+ */
+function extractAlertas(protocolo: string): readonly AlertaSefaz[] | undefined {
+  const alertas: AlertaSefaz[] = [];
+  const par = /<cMsg>([^<]*)<\/cMsg>\s*<xMsg>([^<]*)<\/xMsg>/g;
+  for (let m = par.exec(protocolo); m !== null; m = par.exec(protocolo)) {
+    alertas.push({ codigo: m[1].trim(), mensagem: m[2].trim() });
+  }
+  return alertas.length > 0 ? alertas : undefined;
 }
 
 function extractTag(xml: string, tag: string): string | null {

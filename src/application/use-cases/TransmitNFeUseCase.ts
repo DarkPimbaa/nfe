@@ -9,6 +9,7 @@ import { errosNFCe } from '@nfe/domain/nfce-regras';
 import { errosDevolucao } from '@nfe/domain/devolucao-regras';
 import { errosContingencia } from '@nfe/domain/contingencia-regras';
 import { NFeError } from '@nfe/shared/errors/NFeError';
+import { ehAutorizacaoDeUso } from '@brasil-fiscal/core';
 import { TransmitResult, NFeEnvironment } from '@nfe/core/types';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
 import { getAutorizacaoUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
@@ -40,8 +41,11 @@ export class TransmitNFeUseCase {
 
   /**
    * Contrato de erro (estável, throw-only):
-   * - resolve com `{ autorizada: true }` quando a SEFAZ retorna cStat 100;
-   * - rejeição SEFAZ com cStat final (lote != 103/104/105 ou protNFe != 100)
+   * - resolve com `{ autorizada: true }` quando a SEFAZ autoriza o uso: cStat
+   *   100, 120 (com alerta — ver `alertas`) ou 150 (fora de prazo); o
+   *   `codigoStatus` devolvido e o real;
+   * - rejeição SEFAZ com cStat final (lote != 103/104/105 ou protNFe que nao
+   *   e autorizacao de uso)
    *   lança `SefazRejectError` com `cStat`, `xMotivo`, `uf` e `xmlEnviado`;
    *   108/109 seguem `SefazRejectError` com `servicoParalisado: true`;
    * - falha DEPOIS de iniciado o `transport.send` (rede, timeout, TLS, HTTP fora
@@ -98,7 +102,8 @@ export class TransmitNFeUseCase {
       xmlEnviado: signedXml
     });
 
-    if (result.cStat === '100') {
+    // Autorizacao de uso = 100, 120 (com alerta) ou 150 (fora de prazo).
+    if (ehAutorizacaoDeUso(result.cStat)) {
       const nfeProc = this.buildNfeProc(signedXml, result.xmlProtocolado);
 
       return {
@@ -108,7 +113,8 @@ export class TransmitNFeUseCase {
         codigoStatus: result.cStat,
         motivo: result.xMotivo,
         xmlProtocolado: nfeProc,
-        dataAutorizacao: result.dhRecbto ? new Date(result.dhRecbto) : undefined
+        dataAutorizacao: result.dhRecbto ? new Date(result.dhRecbto) : undefined,
+        alertas: result.alertas
       };
     }
 
