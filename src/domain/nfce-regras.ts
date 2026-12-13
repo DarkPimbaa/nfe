@@ -12,7 +12,9 @@ import type { NFeProps } from './entities/NFe';
  * - UB62-10 (Rej. 1187): gDevTrib da CBS e indevido no modelo 65;
  * - Rej. 1146: sem NF-e referenciada de pagamento antecipado;
  * - Rej. 1049: credito presumido nao e permitido;
- * - B25b-20 (Rej. 717): operacao nao presencial, salvo indPres 1, 4 ou 5.
+ * - B25b-20 (Rej. 717): operacao nao presencial, salvo indPres 1, 4 ou 5;
+ * - NB01-10 (NT 2026.008): sem ICMS previsto de pagamento antecipado
+ *   (grupo ICMSPrevistoPagtoAntecip).
  *
  * (cIndOp, Rej. 1099, nao precisa de regra: a lib nem emite o campo.)
  */
@@ -51,6 +53,12 @@ export function errosNFCe(nfe: NFeProps): string[] {
     )
   ) {
     erros.push('Credito presumido nao e permitido na NFC-e (Rej. 1049)');
+  }
+
+  if ((nfe.produtos ?? []).some((p) => p?.icms?.pagamentoAntecipado !== undefined)) {
+    erros.push(
+      'NFC-e nao admite ICMS previsto de pagamento antecipado (ICMSPrevistoPagtoAntecip, NB01-10)'
+    );
   }
 
   if (id.presencaComprador !== 1 && id.presencaComprador !== 4 && id.presencaComprador !== 5) {

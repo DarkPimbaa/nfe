@@ -152,7 +152,36 @@ export function errosVC02_14(nfe: NFeProps): string[] {
   return [];
 }
 
+/**
+ * NF-e (modelo 55) de venda que referencia a chave de uma NFC-e (modelo 65):
+ * a SEFAZ rejeita com 679 ("Chave de Acesso referenciada com Modelo invalido",
+ * conferido em homologacao na SEFAZ AL em 13/12/2026; NT 2026.002, BA02-35).
+ *
+ * So barra o caso comprovado — finNFe 1 em nota de saida. Devolucao (finNFe 4)
+ * continua referenciando o cupom normalmente; as demais finalidades nao tem
+ * regra conferida e ficam como estavam.
+ */
+export function errosNFCeReferenciada(nfe: NFeProps): string[] {
+  const id = nfe.identificacao;
+  if (!id || (id.modelo ?? '55') !== '55') return [];
+  if (id.finalidade !== 1 || id.tipoOperacao !== 1) return [];
+  // Modelo do documento: posicoes 21-22 da chave de acesso.
+  const referenciaCupom = (id.notasReferenciadas ?? []).some(
+    (ref) => ref.tipo === 'nfe' && ref.chaveAcesso.slice(20, 22) === '65'
+  );
+  return referenciaCupom
+    ? [
+        'NF-e de venda nao pode referenciar NFC-e (cupom); o cupom pode ser referenciado na nota de devolucao (Rej. 679)'
+      ]
+    : [];
+}
+
 /** Todas as regras de devolucao/referenciamento (Fase 5). Vazio = tudo certo. */
 export function errosDevolucao(nfe: NFeProps): string[] {
-  return [...errosI08_140(nfe), ...errosB25_40(nfe), ...errosVC02_14(nfe)];
+  return [
+    ...errosI08_140(nfe),
+    ...errosB25_40(nfe),
+    ...errosVC02_14(nfe),
+    ...errosNFCeReferenciada(nfe)
+  ];
 }

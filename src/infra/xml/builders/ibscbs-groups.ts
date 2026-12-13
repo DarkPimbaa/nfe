@@ -224,7 +224,11 @@ export function buildIBSCBS(prod: ProdutoProps): string {
       tag('vBC', formatNumber(base, 2)) +
         grupoEnte('gIBSUF', 'pIBSUF', 'vIBSUF', ibsUf, base) +
         grupoEnte('gIBSMun', 'pIBSMun', 'vIBSMun', ibsMun, base) +
-        tag('vIBS', formatNumber(vIbsUf + vIbsMun, 2)) +
+        // vIBS = vIBSUF + vIBSMun como impressos (soma dos arredondados, nao da soma crua).
+        tag(
+          'vIBS',
+          formatNumber(Number(formatNumber(vIbsUf, 2)) + Number(formatNumber(vIbsMun, 2)), 2)
+        ) +
         grupoEnte('gCBS', 'pCBS', 'vCBS', cbs, base) +
         tribRegular +
         tribCompraGov

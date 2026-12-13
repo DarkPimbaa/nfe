@@ -83,12 +83,13 @@ export const icmsSchema = z.object({
       percentualDiferimento: z.number().min(0).max(100).optional(),
       valorDiferido: z.number().min(0).optional(),
       quantidadeDiferida: z.number().min(0).optional(),
-      aliquotaAdRemDiferida: z.number().min(0).optional(),
-      pagamentoAntecipado: z
-        .object({ valorPrevisto: z.number().min(0) })
-        .optional()
+      aliquotaAdRemDiferida: z.number().min(0).optional()
     })
-    .optional()
+    .optional(),
+
+  // ICMSPrevistoPagtoAntecip (NT 2026.008): campo do ICMS do item, como na
+  // entidade e no builder — dentro da monofasia a validacao o descartava.
+  pagamentoAntecipado: z.object({ valorPrevisto: z.number().min(0) }).optional()
 });
 
 export const icmsUfDestSchema = z.object({

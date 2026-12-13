@@ -313,6 +313,176 @@ describe('DefaultXmlBuilder — grupos novos', () => {
       validar(xml);
     });
 
+    // Regressao da rejeicao 610: o FCP proprio ja esta dentro do preco e nao
+    // compoe o vNF (so o FCP da ST compoe).
+    it('FCP proprio aparece no total mas nao entra no vNF', () => {
+      const xml = builder.build(
+        nfeCom(
+          {},
+          {
+            ...produtoBase,
+            icms: { origem: 0, cst: '00', baseCalculo: 100, aliquota: 17, valor: 17, aliquotaFcp: 2 }
+          }
+        )
+      );
+
+      assert.ok(xml.includes('<vFCP>2.00</vFCP><vBCST>0.00</vBCST>'));
+      assert.ok(xml.includes('<vProd>100.00</vProd>'));
+      assert.ok(xml.includes('<vNF>100.00</vNF>'));
+      validar(xml);
+    });
+
+    it('FCP proprio com desconto: vNF = vProd - vDesc', () => {
+      const xml = builder.build(
+        nfeCom(
+          {},
+          {
+            ...produtoBase,
+            valorDesconto: 10,
+            icms: { origem: 0, cst: '00', baseCalculo: 90, aliquota: 17, valor: 15.3, aliquotaFcp: 2 }
+          }
+        )
+      );
+
+      assert.ok(xml.includes('<vFCP>1.80</vFCP><vBCST>0.00</vBCST>'));
+      assert.ok(xml.includes('<vDesc>10.00</vDesc>'));
+      assert.ok(xml.includes('<vNF>90.00</vNF>'));
+      validar(xml);
+    });
+
+    it('FCP da ST continua entrando no vNF', () => {
+      const xml = builder.build(
+        nfeCom(
+          {},
+          {
+            ...produtoBase,
+            icms: {
+              origem: 0,
+              cst: '10',
+              baseCalculo: 100,
+              aliquota: 17,
+              valor: 17,
+              aliquotaFcp: 2,
+              percentualMva: 40,
+              baseCalculoST: 140,
+              aliquotaST: 17,
+              aliquotaFcpST: 2
+            }
+          }
+        )
+      );
+
+      assert.ok(xml.includes('<vST>23.80</vST><vFCPST>2.80</vFCPST>'));
+      // 100 (produto) + 23,80 (ST) + 2,80 (FCP ST); o FCP proprio (2,00) fica fora.
+      assert.ok(xml.includes('<vNF>126.60</vNF>'));
+      validar(xml);
+    });
+  });
+
+  // Regressao: o total somava o valor cru de cada item (base x aliquota) e so
+  // arredondava no fim, enquanto o item sai arredondado em 2 casas — com
+  // valores quebrados o total divergia da soma dos itens em centavos.
+  describe('ICMSTot = soma dos itens como impressos', () => {
+    /**
+     * Soma, em centavos, todas as ocorrencias de `<nome>` nos itens — so as de
+     * dentro de `<grupo>` quando informado (vBC existe no ICMS, PIS e COFINS).
+     */
+    function somaItens(xml: string, nome: string, grupo?: string): string {
+      const dets = xml.slice(0, xml.indexOf('<total>'));
+      const itens = grupo
+        ? [...dets.matchAll(new RegExp(`<${grupo}>.*?</${grupo}>`, 'gs'))].map((m) => m[0]).join('')
+        : dets;
+      const re = new RegExp(`<${nome}>([0-9.]+)</${nome}>`, 'g');
+      let centavos = 0;
+      for (const m of itens.matchAll(re)) centavos += Math.round(Number(m[1]) * 100);
+      return (centavos / 100).toFixed(2);
+    }
+
+    function total(xml: string, nome: string): string {
+      const tot = xml.slice(xml.indexOf('<ICMSTot>'), xml.indexOf('</ICMSTot>'));
+      return tot.match(new RegExp(`<${nome}>([0-9.]+)</${nome}>`))?.[1] ?? '';
+    }
+
+    /** N itens iguais de `preco`, CST 00 com ICMS 19% e FCP 2% (valor cru). */
+    function itensCst00(preco: number, n: number): ProdutoProps[] {
+      return Array.from({ length: n }, (_, i) => ({
+        ...produtoBase,
+        numero: i + 1,
+        quantidade: 1,
+        valorUnitario: preco,
+        valorTotal: preco,
+        icms: {
+          origem: 0,
+          cst: '00',
+          baseCalculo: preco,
+          aliquota: 19,
+          valor: (preco * 19) / 100,
+          aliquotaFcp: 2
+        },
+        pis: { cst: '01', baseCalculo: preco, aliquota: 1.65, valor: (preco * 1.65) / 100 },
+        cofins: { cst: '01', baseCalculo: preco, aliquota: 7.6, valor: (preco * 7.6) / 100 }
+      }));
+    }
+
+    for (const [preco, n] of [
+      [33.25, 3],
+      [54.75, 3],
+      [19.99, 7]
+    ] as const) {
+      it(`${n} itens de ${preco.toFixed(2)}: vICMS, vFCP, vPIS e vCOFINS batem com os itens`, () => {
+        const xml = builder.build(nfeCom({ produtos: itensCst00(preco, n) }));
+
+        assert.equal(total(xml, 'vBC'), somaItens(xml, 'vBC', 'ICMS'));
+        assert.equal(total(xml, 'vICMS'), somaItens(xml, 'vICMS'));
+        assert.equal(total(xml, 'vFCP'), somaItens(xml, 'vFCP'));
+        assert.equal(total(xml, 'vPIS'), somaItens(xml, 'vPIS'));
+        assert.equal(total(xml, 'vCOFINS'), somaItens(xml, 'vCOFINS'));
+        assert.equal(total(xml, 'vProd'), somaItens(xml, 'vProd'));
+        assert.equal(total(xml, 'vNF'), somaItens(xml, 'vProd'));
+        validar(xml);
+      });
+    }
+
+    it('3 itens de 33.25: valores exatos do total', () => {
+      const xml = builder.build(nfeCom({ produtos: itensCst00(33.25, 3) }));
+
+      // Cada item: vICMS 6,32 (6,3175) e vFCP 0,67 (0,665).
+      assert.equal(total(xml, 'vICMS'), '18.96');
+      assert.equal(total(xml, 'vFCP'), '2.01');
+      assert.equal(total(xml, 'vNF'), '99.75');
+    });
+
+    it('ST e FCP da ST: total e vNF saem dos valores arredondados dos itens', () => {
+      const produtos: ProdutoProps[] = Array.from({ length: 3 }, (_, i) => ({
+        ...produtoBase,
+        numero: i + 1,
+        quantidade: 1,
+        valorUnitario: 33.25,
+        valorTotal: 33.25,
+        icms: {
+          origem: 0,
+          cst: '10',
+          baseCalculo: 33.25,
+          aliquota: 19,
+          valor: (33.25 * 19) / 100,
+          percentualMva: 40,
+          baseCalculoST: 46.55,
+          aliquotaST: 19,
+          aliquotaFcpST: 2
+        }
+      }));
+      const xml = builder.build(nfeCom({ produtos }));
+
+      // Cada item: vICMSST 8,84 (8,8445) e vFCPST 0,93 (0,931).
+      assert.equal(total(xml, 'vST'), somaItens(xml, 'vICMSST'));
+      assert.equal(total(xml, 'vFCPST'), somaItens(xml, 'vFCPST'));
+      assert.equal(total(xml, 'vST'), '26.52');
+      assert.equal(total(xml, 'vFCPST'), '2.79');
+      // 99,75 (produtos) + 26,52 (ST) + 2,79 (FCP ST).
+      assert.equal(total(xml, 'vNF'), '129.06');
+      validar(xml);
+    });
+
     it('CST 10 deve emitir o grupo de ST completo', () => {
       const xml = builder.build(
         nfeCom(

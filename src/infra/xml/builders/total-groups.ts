@@ -73,6 +73,14 @@ type Acumulado = {
   temProdLiq: boolean;
 };
 
+/**
+ * Valor monetario em 2 casas, arredondado exatamente como o item e impresso
+ * no XML (mesma `formatNumber`). Garante total = soma dos itens.
+ */
+function c(valor: number): number {
+  return Number(formatNumber(valor, 2));
+}
+
 function acumular(nfe: NFeProps): Acumulado {
   const a: Acumulado = {
     vProd: 0,
@@ -136,54 +144,57 @@ function acumular(nfe: NFeProps): Acumulado {
     temProdLiq: false
   };
 
+  // Os valores monetarios do ICMSTot entram ja arredondados em 2 casas, do
+  // mesmo jeito que o item e impresso (`c`): o total tem que ser a soma dos
+  // itens como saem no XML, nao a soma dos valores crus (base x aliquota).
   for (const prod of nfe.produtos) {
     const icms = prod.icms;
 
-    a.vProd += prod.valorTotal;
-    a.vDesc += prod.valorDesconto || 0;
-    a.vFrete += prod.valorFrete || 0;
-    a.vSeg += prod.valorSeguro || 0;
-    a.vOutro += prod.outrasDespesas || 0;
-    a.vBC += icms.baseCalculo || 0;
-    a.vICMS += icms.valor || 0;
-    a.vIPI += prod.ipi?.valor || 0;
-    a.vPIS += prod.pis.valor || 0;
-    a.vCOFINS += prod.cofins.valor || 0;
-    a.vII += prod.ii?.valor || 0;
-    a.vIPIDevol += prod.impostoDevolvido?.valorIpiDevolvido || 0;
+    a.vProd += c(prod.valorTotal);
+    a.vDesc += c(prod.valorDesconto || 0);
+    a.vFrete += c(prod.valorFrete || 0);
+    a.vSeg += c(prod.valorSeguro || 0);
+    a.vOutro += c(prod.outrasDespesas || 0);
+    a.vBC += c(icms.baseCalculo || 0);
+    a.vICMS += c(icms.valor || 0);
+    a.vIPI += c(prod.ipi?.valor || 0);
+    a.vPIS += c(prod.pis.valor || 0);
+    a.vCOFINS += c(prod.cofins.valor || 0);
+    a.vII += c(prod.ii?.valor || 0);
+    a.vIPIDevol += c(prod.impostoDevolvido?.valorIpiDevolvido || 0);
 
     if (prod.tributosAproximados !== undefined) {
-      a.vTotTrib += prod.tributosAproximados;
+      a.vTotTrib += c(prod.tributosAproximados);
       a.temTotTrib = true;
     }
 
     const baseST = icms.baseCalculoST ?? 0;
-    a.vBCST += baseST;
-    a.vST += icms.valorST ?? (baseST * (icms.aliquotaST ?? 0)) / 100;
-    a.vICMSDeson += icms.valorDesonerado ?? 0;
+    a.vBCST += c(baseST);
+    a.vST += c(icms.valorST ?? (baseST * (icms.aliquotaST ?? 0)) / 100);
+    a.vICMSDeson += c(icms.valorDesonerado ?? 0);
 
     if (icms.aliquotaFcp !== undefined) {
       const base = icms.baseCalculoFcp ?? icms.baseCalculo ?? 0;
-      a.vFCP += icms.valorFcp ?? (base * icms.aliquotaFcp) / 100;
+      a.vFCP += c(icms.valorFcp ?? (base * icms.aliquotaFcp) / 100);
     }
     if (icms.aliquotaFcpST !== undefined) {
       const base = icms.baseCalculoFcpST ?? baseST;
-      a.vFCPST += icms.valorFcpST ?? (base * icms.aliquotaFcpST) / 100;
+      a.vFCPST += c(icms.valorFcpST ?? (base * icms.aliquotaFcpST) / 100);
     }
     if (icms.aliquotaFcpSTRetido !== undefined) {
       const base = icms.baseCalculoFcpSTRetido ?? icms.baseCalculoSTRetido ?? 0;
-      a.vFCPSTRet += icms.valorFcpSTRetido ?? (base * icms.aliquotaFcpSTRetido) / 100;
+      a.vFCPSTRet += c(icms.valorFcpSTRetido ?? (base * icms.aliquotaFcpSTRetido) / 100);
     }
 
     const mono = icms.monofasico;
     if (mono) {
       a.temMono = true;
       a.qBCMono += mono.quantidade ?? 0;
-      a.vICMSMono += mono.valor ?? 0;
+      a.vICMSMono += c(mono.valor ?? 0);
       a.qBCMonoReten += mono.quantidadeRetencao ?? 0;
-      a.vICMSMonoReten += mono.valorRetencao ?? 0;
+      a.vICMSMonoReten += c(mono.valorRetencao ?? 0);
       a.qBCMonoRet += mono.quantidadeRetido ?? 0;
-      a.vICMSMonoRet += mono.valorRetido ?? 0;
+      a.vICMSMonoRet += c(mono.valorRetido ?? 0);
     }
 
     const dest = prod.icmsUfDest;
@@ -192,49 +203,49 @@ function acumular(nfe: NFeProps): Acumulado {
       const partilha = dest.percentualPartilha ?? 100;
       const diferencial = (base * (dest.aliquotaInterna - dest.aliquotaInterestadual)) / 100;
 
-      a.vICMSUFDest += (diferencial * partilha) / 100;
-      a.vICMSUFRemet += diferencial - (diferencial * partilha) / 100;
+      a.vICMSUFDest += c((diferencial * partilha) / 100);
+      a.vICMSUFRemet += c(diferencial - (diferencial * partilha) / 100);
 
       if (dest.aliquotaFcp !== undefined) {
-        a.vFCPUFDest += ((dest.baseCalculoFcp ?? base) * dest.aliquotaFcp) / 100;
+        a.vFCPUFDest += c(((dest.baseCalculoFcp ?? base) * dest.aliquotaFcp) / 100);
       }
     }
 
     if (prod.valorProdutoLiquido !== undefined) {
       a.temProdLiq = true;
-      a.vProdLiqTot += prod.valorProdutoLiquido;
+      a.vProdLiqTot += c(prod.valorProdutoLiquido);
     }
 
     if (prod.impostoSeletivo) {
       a.temIS = true;
-      a.vIS += prod.impostoSeletivo.valor;
+      a.vIS += c(prod.impostoSeletivo.valor);
     }
 
     const ibsCbs = totaisIbsCbsDoItem(prod);
     if (ibsCbs) {
       a.temIbsCbs = true;
-      a.vBCIBSCBS += ibsCbs.base;
-      a.vIBSUF += ibsCbs.ibsUf;
-      a.vIBSMun += ibsCbs.ibsMun;
-      a.vCBS += ibsCbs.cbs;
-      a.vDifUF += ibsCbs.difUf;
-      a.vDifMun += ibsCbs.difMun;
-      a.vDifCBS += ibsCbs.difCbs;
-      a.vDevUF += ibsCbs.devUf;
-      a.vDevMun += ibsCbs.devMun;
-      a.vDevCBS += ibsCbs.devCbs;
-      a.credPresIbs += ibsCbs.credPresIbs;
-      a.credPresCondSusIbs += ibsCbs.credPresCondSusIbs;
-      a.credPresCbs += ibsCbs.credPresCbs;
-      a.credPresCondSusCbs += ibsCbs.credPresCondSusCbs;
-      a.estornoIbs += ibsCbs.estornoIbs;
-      a.estornoCbs += ibsCbs.estornoCbs;
-      a.monoIbs += ibsCbs.monoIbs;
-      a.monoCbs += ibsCbs.monoCbs;
-      a.monoIbsReten += ibsCbs.monoIbsReten;
-      a.monoCbsReten += ibsCbs.monoCbsReten;
-      a.monoIbsRet += ibsCbs.monoIbsRet;
-      a.monoCbsRet += ibsCbs.monoCbsRet;
+      a.vBCIBSCBS += c(ibsCbs.base);
+      a.vIBSUF += c(ibsCbs.ibsUf);
+      a.vIBSMun += c(ibsCbs.ibsMun);
+      a.vCBS += c(ibsCbs.cbs);
+      a.vDifUF += c(ibsCbs.difUf);
+      a.vDifMun += c(ibsCbs.difMun);
+      a.vDifCBS += c(ibsCbs.difCbs);
+      a.vDevUF += c(ibsCbs.devUf);
+      a.vDevMun += c(ibsCbs.devMun);
+      a.vDevCBS += c(ibsCbs.devCbs);
+      a.credPresIbs += c(ibsCbs.credPresIbs);
+      a.credPresCondSusIbs += c(ibsCbs.credPresCondSusIbs);
+      a.credPresCbs += c(ibsCbs.credPresCbs);
+      a.credPresCondSusCbs += c(ibsCbs.credPresCondSusCbs);
+      a.estornoIbs += c(ibsCbs.estornoIbs);
+      a.estornoCbs += c(ibsCbs.estornoCbs);
+      a.monoIbs += c(ibsCbs.monoIbs);
+      a.monoCbs += c(ibsCbs.monoCbs);
+      a.monoIbsReten += c(ibsCbs.monoIbsReten);
+      a.monoCbsReten += c(ibsCbs.monoCbsReten);
+      a.monoIbsRet += c(ibsCbs.monoIbsRet);
+      a.monoCbsRet += c(ibsCbs.monoCbsRet);
       a.temMonoIbsCbs = a.temMonoIbsCbs || ibsCbs.temMono;
       a.temTribIbsCbs = a.temTribIbsCbs || ibsCbs.temTributacao;
     }
@@ -517,7 +528,8 @@ export function validarTotais(nfe: NFeProps): string[] {
     }
   });
 
-  const somaLiq = nfe.produtos.reduce((acc, prod) => acc + (prod.valorProdutoLiquido ?? 0), 0);
+  // Soma dos vProdLiq como impressos — a mesma que o builder poe no vProdLiqTot.
+  const somaLiq = nfe.produtos.reduce((acc, prod) => acc + c(prod.valorProdutoLiquido ?? 0), 0);
   const temLiq = nfe.produtos.some((prod) => prod.valorProdutoLiquido !== undefined);
   if (nfe.valorProdutoLiquidoTotal !== undefined && temLiq) {
     if (difere(nfe.valorProdutoLiquidoTotal, Math.round(somaLiq * 100) / 100)) {
