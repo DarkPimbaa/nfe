@@ -68,12 +68,20 @@ function validarNota(
       'O destinatario do XML nao e o declarante'
     );
   }
-  if (semMascara(nota.emitente.cnpj ?? '') === declarante || nota.tipoOperacao !== '1') {
+  if (semMascara(nota.emitente.cnpj ?? '') === declarante) {
     bloquear(
       ctx,
       nota,
       'NOTA_PROPRIA_DE_ENTRADA',
-      'Nota de entrada de emissao propria (ou com tpNF de entrada) esta fora do escopo'
+      'Nota de emissao propria enviada em "entradas": mande em "saidas", que recebe toda ' +
+        'nota emitida pela loja (a devolucao de venda com tpNF 0 e escriturada por la)'
+    );
+  } else if (nota.tipoOperacao !== '1') {
+    bloquear(
+      ctx,
+      nota,
+      'NOTA_PROPRIA_DE_ENTRADA',
+      'Nota de terceiros com tpNF de entrada (entrada do proprio emitente) esta fora do escopo'
     );
   }
   if (!['1', '4'].includes(nota.finalidade)) {
@@ -276,6 +284,40 @@ function escriturarItem(
 }
 
 /**
+ * CFOP de entrada 1.xxx (operacao interna) com fornecedor de outra UF, ou 2.xxx
+ * (interestadual) com fornecedor da UF do declarante: so avisa; o CFOP e
+ * escolha da loja e vai para o arquivo como veio.
+ */
+function avisarCfopIncoerenteComAUf(
+  ctx: ContextoDaEntrada,
+  nota: NotaFiscalLida,
+  entrada: EntradaDeTerceirosProps
+): void {
+  const ufDoFornecedor = (nota.emitente.uf ?? '').toUpperCase();
+  const ufDoDeclarante = ctx.emitente.uf.toUpperCase();
+  if (ufDoFornecedor === '') return;
+  const esperado = ufDoFornecedor === ufDoDeclarante ? '1' : '2';
+  const incoerentes = entrada.itens.filter(
+    (v) => /^[12]/.test(v.cfopEntrada) && !v.cfopEntrada.startsWith(esperado)
+  );
+  if (incoerentes.length === 0) return;
+  ctx.pendencias.avisar({
+    codigo: 'CFOP_INCOERENTE_COM_A_UF',
+    mensagem:
+      `Fornecedor de ${ufDoFornecedor} e declarante de ${ufDoDeclarante}: esperado CFOP ` +
+      `${esperado}.xxx (${esperado === '1' ? 'operacao interna' : 'interestadual'}), mas ` +
+      incoerentes.map((v) => `o item ${v.numeroItem} esta com ${v.cfopEntrada}`).join(', ') +
+      ` (entrada ${identificacao(nota)})`,
+    registro: 'C170',
+    referencia: nota.chave,
+    fonte:
+      'Tabela de CFOP do Convenio s/n de 1970 (Ajuste SINIEF 07/01): grupos 1.000 (entradas ' +
+      'do Estado) e 2.000 (de outros Estados). Tabela citada pelo Guia Pratico 3.2.4, C170 ' +
+      'campo 11 (p. 82); o texto da tabela nao foi lido pela lib'
+  });
+}
+
+/**
  * Escritura uma NF-e 55 de terceiros: C100 + C170 + C190, sob o enfoque do
  * declarante (Guia 3.2.4, C100, p. 62 e 69; C170, p. 80-86). Base, aliquota e
  * imposto so aparecem quando ha credito; o credito e o destacado no XML.
@@ -342,6 +384,8 @@ export function escriturarEntrada(
     conferirReducaoDasLinhas(nota, analitico.ordenadas(), ctx.pendencias);
   }
 
+  avisarCfopIncoerenteComAUf(ctx, nota, entrada);
+
   let codigoParticipante: string | null = null;
   const fornecedor = participanteDaNota(nota.emitente, 'Emitente', nota, ctx.pendencias);
   if (ctx.pendencias.bloqueantes.length > antes || fornecedor === null) return null;
@@ -349,6 +393,7 @@ export function escriturarEntrada(
 
   return {
     operacao: 'entrada',
+    emissaoPropria: false,
     cancelado: false,
     nota,
     codigoParticipante,

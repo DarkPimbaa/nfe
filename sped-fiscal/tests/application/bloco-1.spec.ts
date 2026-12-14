@@ -1,14 +1,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RecebimentoEletronicoProps } from '@sped/index';
-import { ISENTO, cupom } from '../helpers/cenarios';
+import { ISENTO, cupom, venda } from '../helpers/cenarios';
 import { RESPOSTAS_NAO, codigos, entradaBase, gerar, textoDe } from '../helpers/entrada';
+import { CLIENTE } from '../helpers/xml';
 
 const ADQUIRENTE: RecebimentoEletronicoProps = {
   instituicao: {
     cnpj: '55.666.777/0001-05',
     nome: 'ADQUIRENTE FICTICIA SA',
-    codigoMunicipio: '2704302'
+    codigoMunicipio: '2704302',
+    logradouro: 'AVENIDA DAS MAQUININHAS',
+    numero: '10',
+    bairro: 'CENTRO'
   },
   totalVendasCentavos: 150000,
   totalServicosCentavos: 0,
@@ -53,12 +57,15 @@ describe('Bloco 1', () => {
             instituicao: {
               cnpj: '66777888000106',
               nome: 'BANCO IMAGINARIO SA',
-              codigoMunicipio: '3550308'
+              codigoMunicipio: '3550308',
+              logradouro: 'RUA DO BANCO'
             },
             intermediador: {
               cnpj: '77888999000107',
               nome: 'MARKETPLACE DE MENTIRA LTDA',
-              codigoMunicipio: '3550308'
+              codigoMunicipio: '3550308',
+              logradouro: 'RUA DO MERCADO',
+              complemento: 'SALA 2'
             },
             totalVendasCentavos: 2000,
             totalServicosCentavos: 300,
@@ -73,11 +80,71 @@ describe('Bloco 1', () => {
       '|1601|66777888000106|77888999000107|20,00|3,00|0,45|'
     ]);
     assert.deepEqual(textoDe(r, '0150'), [
-      '|0150|55666777000105|ADQUIRENTE FICTICIA SA|1058|55666777000105|||2704302||||||',
-      '|0150|66777888000106|BANCO IMAGINARIO SA|1058|66777888000106|||3550308||||||',
-      '|0150|77888999000107|MARKETPLACE DE MENTIRA LTDA|1058|77888999000107|||3550308||||||'
+      '|0150|55666777000105|ADQUIRENTE FICTICIA SA|1058|55666777000105|||2704302||' +
+        'AVENIDA DAS MAQUININHAS|10||CENTRO|',
+      '|0150|66777888000106|BANCO IMAGINARIO SA|1058|66777888000106|||3550308||RUA DO BANCO||||',
+      '|0150|77888999000107|MARKETPLACE DE MENTIRA LTDA|1058|77888999000107|||3550308||' +
+        'RUA DO MERCADO||SALA 2||'
     ]);
     assert.deepEqual(textoDe(r, '1990'), ['|1990|5|']);
+  });
+
+  it('instituicao sem logradouro bloqueia: o END do 0150 e obrigatorio', () => {
+    const { logradouro, ...semLogradouro } = ADQUIRENTE.instituicao;
+    assert.equal(logradouro, 'AVENIDA DAS MAQUININHAS');
+    for (const instituicao of [semLogradouro, { ...semLogradouro, logradouro: '   ' }]) {
+      const r = gerar(
+        entradaBase({
+          respostas1010: COM_ELETRONICO,
+          recebimentosEletronicos: [{ ...ADQUIRENTE, instituicao }]
+        })
+      );
+      assert.equal(r.arquivo, null);
+      assert.deepEqual(codigos(r), ['INSTITUICAO_SEM_ENDERECO']);
+      assert.equal(r.bloqueantes[0].registro, '0150');
+      assert.equal(r.bloqueantes[0].referencia, ADQUIRENTE.instituicao.cnpj);
+      assert.match(r.bloqueantes[0].mensagem, /Instituicao de pagamento "ADQUIRENTE FICTICIA SA"/);
+      assert.match(r.bloqueantes[0].fonte ?? '', /registro 0150, campo 10 \(p\. 34\)/);
+    }
+  });
+
+  it('intermediador sem logradouro bloqueia do mesmo jeito', () => {
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        recebimentosEletronicos: [
+          {
+            ...ADQUIRENTE,
+            intermediador: {
+              cnpj: '77888999000107',
+              nome: 'MARKETPLACE DE MENTIRA LTDA',
+              codigoMunicipio: '3550308'
+            }
+          }
+        ]
+      })
+    );
+    assert.deepEqual(codigos(r), ['INSTITUICAO_SEM_ENDERECO']);
+    assert.match(r.bloqueantes[0].mensagem, /Intermediador "MARKETPLACE DE MENTIRA LTDA"/);
+    assert.equal(r.bloqueantes[0].referencia, '77888999000107');
+  });
+
+  it('instituicao que ja e participante por nota usa o 0150 da nota, sem exigir endereco', () => {
+    const { logradouro, numero, bairro, ...semEndereco } = ADQUIRENTE.instituicao;
+    assert.equal([logradouro, numero, bairro].length, 3);
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        saidas: [venda(40, [ISENTO], { dest: { ...CLIENTE, cnpj: '55666777000105' } })],
+        recebimentosEletronicos: [{ ...ADQUIRENTE, instituicao: semEndereco }]
+      })
+    );
+    assert.notEqual(r.arquivo, null);
+    assert.deepEqual(textoDe(r, '0150'), [
+      `|0150|55666777000105|${CLIENTE.nome}|1058|55666777000105||${CLIENTE.ie}|` +
+        `${CLIENTE.cMun}||RUA DAS FLORES|100||CENTRO|`
+    ]);
+    assert.deepEqual(textoDe(r, '1601'), ['|1601|55666777000105||1500,00|0,00|0,00|']);
   });
 
   it('nota com cartao ou Pix (dinamico ou estatico) e lista vazia bloqueia', () => {

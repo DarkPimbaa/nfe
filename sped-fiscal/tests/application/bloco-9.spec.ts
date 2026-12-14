@@ -122,6 +122,33 @@ describe('Bloco 9 e estrutura do arquivo', () => {
     );
     assert.ok(autovalidar(reducaoDemais).some((f) => /maior que o VL_OPR/.test(f.mensagem)));
 
+    const cfopDeSaidaNaEntrada = linhas.map((l, i) =>
+      i === linhas.findIndex((x) => x.reg === 'C190')
+        ? { ...l, campos: l.campos.map((c, j) => (j === 1 ? '5102' : c)) }
+        : l
+    );
+    assert.ok(
+      autovalidar(cfopDeSaidaNaEntrada).some((f) =>
+        /CFOP 5102 em documento de entrada/.test(f.mensagem)
+      )
+    );
+
+    const terceiroNaSaida = linhas.map((l) =>
+      l.reg === 'C100' && l.campos[1] === '1'
+        ? { ...l, campos: l.campos.map((c, i) => (i === 0 ? '1' : c)) }
+        : l
+    );
+    assert.ok(
+      autovalidar(terceiroNaSaida).some((f) =>
+        /IND_EMIT 1\) com IND_OPER de saida/.test(f.mensagem)
+      )
+    );
+
+    const semEndereco = linhas.map((l) =>
+      l.reg === '0150' ? { ...l, campos: l.campos.map((c, i) => (i === 8 ? '' : c)) } : l
+    );
+    assert.ok(autovalidar(semEndereco).some((f) => /0150 com o campo END vazio/.test(f.mensagem)));
+
     const campoAMais = linhas.map((l) =>
       l.reg === 'C190' ? { ...l, campos: [...l.campos, ''] } : l
     );

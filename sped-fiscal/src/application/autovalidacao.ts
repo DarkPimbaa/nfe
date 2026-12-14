@@ -115,6 +115,11 @@ function conferirDocumentos(docs: readonly Documento[], falhas: Pendencia[]): vo
     const chave = campo(doc.c100, 9);
     const cancelado = campo(doc.c100, 6) === '02';
     const propria = campo(doc.c100, 3) === '0';
+    const entrada = campo(doc.c100, 2) === '0';
+    // Guia 3.2.4, C100 campo 03 (p. 66): documento de terceiros so entra.
+    if (!propria && !entrada) {
+      falhas.push(falha('C100 de terceiros (IND_EMIT 1) com IND_OPER de saida', 'C100', chave));
+    }
     if (cancelado) {
       const preenchidos = doc.c100.campos.slice(8).some((c) => c !== '');
       if (preenchidos || doc.c170.length + doc.c190.length > 0 || campo(doc.c100, 4) !== '') {
@@ -144,6 +149,16 @@ function conferirDocumentos(docs: readonly Documento[], falhas: Pendencia[]): vo
     for (const linha of doc.c190) {
       const cst = campo(linha, 2);
       const reducao = valor(linha, 10);
+      // Guia 3.2.4, C190 campo 03 (p. 107): entrada com CFOP 1, 2 ou 3; saida com 5, 6 ou 7.
+      if (!(entrada ? /^[123]/ : /^[567]/).test(campo(linha, 3))) {
+        falhas.push(
+          falha(
+            `C190 com CFOP ${campo(linha, 3)} em documento de ${entrada ? 'entrada' : 'saida'}`,
+            'C190',
+            chave
+          )
+        );
+      }
       // Guia 3.2.4, C190 campo 10 (p. 108): maior que zero com CST x20/x70.
       if (/(20|70)$/.test(cst) && reducao <= 0) {
         falhas.push(falha(`C190 com CST ${cst} e VL_RED_BC zerado`, 'C190', chave));
@@ -285,6 +300,12 @@ function conferirCadastros(linhas: readonly Registro[], falhas: Pendencia[]): vo
   }
   if (participantes.size !== linhas.filter((l) => l.reg === '0150').length) {
     falhas.push(falha('0150 com COD_PART repetido', '0150'));
+  }
+  // Guia 3.2.4, 0150 campo 10 (p. 34): END obrigatorio.
+  for (const linha of linhas.filter((l) => l.reg === '0150')) {
+    if (campo(linha, 10) === '') {
+      falhas.push(falha('0150 com o campo END vazio', '0150', campo(linha, 2)));
+    }
   }
 
   const itens = conjunto(linhas, '0200', 2);

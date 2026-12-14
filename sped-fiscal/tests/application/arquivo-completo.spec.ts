@@ -20,7 +20,8 @@ const FIXTURE = join(__dirname, '..', 'fixtures', 'efd-icms-ipi-exemplo.txt');
 
 /**
  * Mes de janeiro/2027 de uma loja ficticia de AL: tres compras, cinco cupons (um cancelado),
- * uma NF-e, cartao e Pix, inventario de 31/12 e saldo devedor com adicional do FECOEP.
+ * uma NF-e de venda e a devolucao dela (NF-e de entrada emitida pela loja), cartao e Pix,
+ * inventario de 31/12 e saldo devedor com adicional do FECOEP.
  * Todos os nomes, documentos e valores sao inventados.
  */
 function mesDeExemplo(): EntradaEfdProps {
@@ -94,14 +95,24 @@ function mesDeExemplo(): EntradaEfdProps {
         ],
         { pagamentos: [{ tPag: '01' }], data: '2027-01-28' }
       ),
-      venda(10, [TRIBUTADO, ISENTO], { modFrete: '0', dataSaida: '2027-01-13' })
+      venda(10, [TRIBUTADO, ISENTO], { modFrete: '0', dataSaida: '2027-01-13' }),
+      // Devolucao de parte da venda acima: NF-e de entrada emitida pela propria loja.
+      venda(11, [{ ...ISENTO, cfop: '1202' }], {
+        tpNF: '0',
+        finNFe: '4',
+        data: '2027-01-18',
+        pagamentos: [{ tPag: '90' }]
+      })
     ],
     recebimentosEletronicos: [
       {
         instituicao: {
           cnpj: '55666777000105',
           nome: 'ADQUIRENTE FICTICIA SA',
-          codigoMunicipio: '3550308'
+          codigoMunicipio: '3550308',
+          logradouro: 'AVENIDA DAS MAQUININHAS',
+          numero: '10',
+          bairro: 'CENTRO'
         },
         totalVendasCentavos: 525000,
         totalServicosCentavos: 0,
@@ -111,7 +122,10 @@ function mesDeExemplo(): EntradaEfdProps {
         instituicao: {
           cnpj: '66777888000106',
           nome: 'BANCO IMAGINARIO SA',
-          codigoMunicipio: '3550308'
+          codigoMunicipio: '3550308',
+          logradouro: 'RUA DO BANCO',
+          numero: '200',
+          bairro: 'CENTRO'
         },
         totalVendasCentavos: 8000,
         totalServicosCentavos: 0,
@@ -206,9 +220,9 @@ describe('arquivo completo de exemplo (dados ficticios)', () => {
       B001: 1,
       B990: 1,
       C001: 1,
-      C100: 9,
+      C100: 10,
       C170: 4,
-      C190: 12,
+      C190: 13,
       C191: 7,
       C990: 1,
       D001: 1,
@@ -236,7 +250,7 @@ describe('arquivo completo de exemplo (dados ficticios)', () => {
       '9990': 1,
       '9999': 1
     });
-    assert.equal(resultado.resumo.totalLinhas, 123);
+    assert.equal(resultado.resumo.totalLinhas, 125);
   });
 
   it('fecha a apuracao: debitos das saidas, creditos das entradas e o adicional do FECOEP', () => {
@@ -269,10 +283,30 @@ describe('arquivo completo de exemplo (dados ficticios)', () => {
   it('devolve os avisos do mes sem bloquear', () => {
     assert.deepEqual(resultado.avisos.map((a) => a.codigo).sort(), [
       'CREDITO_NAO_APROVEITADO',
+      'CREDITO_NAO_APROVEITADO',
       'ICMS_ANTECIPADO_NAO_ESCRITURADO'
     ]);
-    // O aviso de credito e o do fornecedor do Simples; a ST retida nao gera aviso.
-    assert.match(resultado.avisos[0].mensagem + resultado.avisos[1].mensagem, /Simples Nacional/);
+    // Avisos de credito: fornecedor do Simples e devolucao de venda; a ST retida nao gera aviso.
+    const mensagens = resultado.avisos.map((a) => a.mensagem).join(' | ');
+    assert.match(mensagens, /Simples Nacional/);
+    assert.match(mensagens, /Devolucao de venda \(CFOP 1202\)/);
+  });
+
+  it('a devolucao de venda emitida pela loja sai como entrada de emissao propria', () => {
+    const linhas = linhasDe(resultado);
+    const indice = linhas.findIndex((l) => l.reg === 'C100' && l.campos[6] === '11');
+    assert.deepEqual(linhas[indice].campos.slice(0, 5), ['0', '0', '44555666000104', '55', '00']);
+    assert.equal(linhas[indice + 1].reg, 'C190');
+    assert.deepEqual(linhas[indice + 1].campos.slice(0, 6), [
+      '040',
+      '1202',
+      '0,00',
+      '30,00',
+      '0,00',
+      '0,00'
+    ]);
+    // Fica entre as entradas: o primeiro C100 de saida vem depois.
+    assert.ok(indice < linhas.findIndex((l) => l.reg === 'C100' && l.campos[0] === '1'));
   });
 
   it('nao usa C170 em documento de emissao propria', () => {

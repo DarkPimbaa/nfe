@@ -1,5 +1,7 @@
 /**
- * Matriz de credito do ICMS das entradas de terceiros.
+ * Matriz de credito do ICMS das entradas: as de terceiros e a devolucao de
+ * venda emitida pela propria loja (NF-e 55 com tpNF 0 e CFOP 1.202/2.202), que
+ * recebe a mesma linha DEVOLUCAO_DE_VENDA.
  *
  * Funcao PURA e VERSIONADA: recebe os fatos do item (CFOP de entrada, tipo do
  * item, CST/CSOSN e imposto destacado do XML) e devolve se credita, por que,
@@ -55,6 +57,11 @@ const CFOP_REVENDA = ['1102', '2102'];
 const CFOP_REVENDA_COM_ST = ['1403', '2403'];
 const CFOP_BONIFICACAO_OU_OUTRAS = ['1910', '2910', '1949', '2949'];
 const CFOP_DEVOLUCAO_DE_VENDA = ['1202', '2202'];
+
+/** O CFOP e de devolucao de venda de mercadoria de terceiros (1.202 ou 2.202)? */
+export function ehCfopDeDevolucaoDeVenda(cfop: string): boolean {
+  return CFOP_DEVOLUCAO_DE_VENDA.includes(cfop);
+}
 
 const CST_TRIBUTADO = ['00', '20'];
 const CST_SEM_TRIBUTACAO = ['40', '41', '50', '51', '90'];

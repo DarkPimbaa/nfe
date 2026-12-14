@@ -349,7 +349,8 @@ export class GerarEfdIcmsIpiUseCase {
 
   /**
    * ICMS antecipado de AL: fica FORA do arquivo nesta versao (decisao do dono).
-   * Nao bloqueia; lista as entradas interestaduais (CFOP 2.xxx) do periodo.
+   * Nao bloqueia; lista as entradas interestaduais (CFOP 2.xxx) do periodo,
+   * inclusive a devolucao de venda de emissao propria (2.202).
    */
   private avisarAntecipado(
     entrada: EntradaEfdProps,
@@ -358,7 +359,8 @@ export class GerarEfdIcmsIpiUseCase {
   ): void {
     if (semMascara(entrada.emitente.uf) !== 'AL') return;
     const interestaduais = documentos.filter(
-      (d) => d.operacao === 'entrada' && d.itens.some((i) => i.cfop.startsWith('2'))
+      (d) =>
+        d.operacao === 'entrada' && !d.cancelado && d.analiticos.some((l) => l.cfop.startsWith('2'))
     );
     if (interestaduais.length === 0) return;
     pendencias.avisar({

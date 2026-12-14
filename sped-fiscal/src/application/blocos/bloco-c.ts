@@ -25,8 +25,8 @@ function c100Cancelado(doc: DocumentoEscriturado): Registro {
   const vazios: string[] = new Array<string>(20).fill('');
   return registro(
     'C100',
-    '1',
-    '0',
+    doc.operacao === 'saida' ? '1' : '0',
+    doc.emissaoPropria ? '0' : '1',
     '',
     doc.nota.modelo,
     '02',
@@ -37,12 +37,15 @@ function c100Cancelado(doc: DocumentoEscriturado): Registro {
   );
 }
 
+/**
+ * IND_OPER e IND_EMIT sao independentes: a devolucao de venda emitida pela loja
+ * e entrada (0) de emissao propria (0). Guia 3.2.4, C100 campos 02 e 03 (p. 66).
+ */
 function c100(doc: DocumentoEscriturado): Registro {
-  const saida = doc.operacao === 'saida';
   return registro(
     'C100',
-    saida ? '1' : '0',
-    saida ? '0' : '1',
+    doc.operacao === 'saida' ? '1' : '0',
+    doc.emissaoPropria ? '0' : '1',
     doc.codigoParticipante ?? '',
     doc.nota.modelo,
     '00',
@@ -73,7 +76,8 @@ function c100(doc: DocumentoEscriturado): Registro {
 }
 
 /**
- * C170 de entrada. Campos 16 a 38 (ST, IPI, PIS, COFINS, conta e abatimento)
+ * C170 de entrada de terceiros (a nota de emissao propria nao tem C170: Guia
+ * 3.2.4, C100, excecao 2, p. 63). Campos 16 a 38 (ST, IPI, PIS, COFINS, conta e abatimento)
  * ficam vazios: sem credito desses tributos, nada a informar (Guia 3.2.4, C100,
  * "IMPORTANTE" da p. 62 e resposta 3 da p. 69).
  */

@@ -2,8 +2,14 @@ import { aliquotaAnalitica } from '@sped/application/aliquota-analitica';
 import { Pendencias } from '@sped/application/Pendencias';
 import { CadastroDeParticipantes } from '@sped/application/participantes';
 import { EmitenteProps } from '@sped/domain/entrada';
+import {
+  VERSAO_MATRIZ_CREDITO,
+  decidirCreditoDeIcms,
+  ehCfopDeDevolucaoDeVenda
+} from '@sped/domain/matriz-credito';
 import { ItemDaNota, NotaFiscalLida } from '@sped/domain/nota-fiscal';
 import { semMascara } from '@sped/shared/formato';
+import { formatarCentavos } from '@sped/shared/decimal';
 import { Analitico } from './analitico';
 import {
   FRETES_VALIDOS,
@@ -22,6 +28,13 @@ const CST_COM_ST = ['10', '30', '70'];
 /** C191 (Guia 3.2.4, p. 108-109): CST que admitem cada campo. */
 const CST_COM_FCP_PROPRIO = ['00', '10', '20', '51', '70', '90'];
 const CST_COM_FCP_RETIDO = ['60'];
+
+/**
+ * A nota de emissao propria nao tem vinculo com a ficha do item (nao ha C170).
+ * Na linha de devolucao de venda a matriz nao consulta o tipo do item; o valor
+ * abaixo so preenche o campo que a funcao exige.
+ */
+const TIPO_DO_ITEM_NA_DEVOLUCAO = '00';
 
 export type ContextoDaSaida = {
   readonly emitente: EmitenteProps;
@@ -61,18 +74,29 @@ function valorDaOperacao(item: ItemDaNota): number {
   );
 }
 
-/** Operacoes de saida que o gerador nao sabe apurar: cada uma vira bloqueio proprio. */
-function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida): boolean {
-  const antes = ctx.pendencias.bloqueantes.length;
+/**
+ * Operacoes de emissao propria que o gerador nao sabe apurar: cada uma vira
+ * bloqueio proprio. Da nota com tpNF de entrada so passa a devolucao de venda
+ * (NF-e 55 com todos os itens no CFOP 1.202 ou 2.202).
+ */
+function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: boolean): void {
   const t = nota.totais;
+  const rotulo = devolucao ? 'Devolucao de venda de emissao propria' : 'Saida';
 
-  if (nota.tipoOperacao !== '1') {
-    bloquear(
-      ctx,
-      nota,
-      'NOTA_PROPRIA_DE_ENTRADA',
-      'Nota de emissao propria com tpNF de entrada esta fora do escopo'
-    );
+  if (devolucao) {
+    const fora = nota.itens.filter((i) => !ehCfopDeDevolucaoDeVenda(i.cfop));
+    if (nota.modelo !== '55' || fora.length > 0) {
+      bloquear(
+        ctx,
+        nota,
+        'NOTA_PROPRIA_DE_ENTRADA',
+        'Nota de emissao propria com tpNF de entrada so e escriturada quando e devolucao de ' +
+          'venda (NF-e 55 com todos os itens no CFOP 1202 ou 2202)' +
+          (fora.length > 0
+            ? `; fora disso: ${fora.map((i) => `item ${i.numero} com CFOP ${i.cfop}`).join(', ')}`
+            : `; modelo ${nota.modelo}`)
+      );
+    }
   }
   if (!['1', '4'].includes(nota.finalidade)) {
     bloquear(
@@ -90,9 +114,11 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida): boolean {
       'Operacao com o exterior (CFOP 3.xxx/7.xxx ou idDest 3) esta fora do escopo'
     );
   }
-  const cfopInvalido = nota.itens.find((i) =>
-    nota.modelo === '65' ? !i.cfop.startsWith('5') : !/^[567]/.test(i.cfop)
-  );
+  const cfopInvalido = devolucao
+    ? undefined
+    : nota.itens.find((i) =>
+        nota.modelo === '65' ? !i.cfop.startsWith('5') : !/^[567]/.test(i.cfop)
+      );
   if (cfopInvalido) {
     bloquear(
       ctx,
@@ -111,17 +137,19 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida): boolean {
       'Nota de emissao propria com CSOSN: Simples Nacional esta fora do escopo'
     );
   }
+  // Na devolucao, a substituicao tributaria e decidida pela matriz, item a item.
   const comST =
-    t.vSTCentavos > 0 ||
-    t.vFCPSTCentavos > 0 ||
-    nota.itens.some((i) => {
-      const icms = i.impostos.icms;
-      return (
-        icms.vICMSSTCentavos > 0 ||
-        icms.vFCPSTCentavos > 0 ||
-        (icms.cst !== null && CST_COM_ST.includes(icms.cst))
-      );
-    });
+    !devolucao &&
+    (t.vSTCentavos > 0 ||
+      t.vFCPSTCentavos > 0 ||
+      nota.itens.some((i) => {
+        const icms = i.impostos.icms;
+        return (
+          icms.vICMSSTCentavos > 0 ||
+          icms.vFCPSTCentavos > 0 ||
+          (icms.cst !== null && CST_COM_ST.includes(icms.cst))
+        );
+      }));
   if (comST) {
     bloquear(
       ctx,
@@ -139,11 +167,11 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida): boolean {
       ctx,
       nota,
       'DIFAL_DE_SAIDA',
-      'Saida com ICMS de UF de destino (grupo ICMSUFDest; C101 e E300) esta fora do escopo'
+      `${rotulo} com ICMS de UF de destino (grupo ICMSUFDest; C101 e E300) esta fora do escopo`
     );
   }
   if (t.vIPICentavos > 0 || nota.itens.some((i) => i.impostos.ipi.vIPICentavos > 0)) {
-    bloquear(ctx, nota, 'IPI_NA_SAIDA', 'Saida com IPI destacado esta fora do escopo');
+    bloquear(ctx, nota, 'IPI_NA_SAIDA', `${rotulo} com IPI destacado esta fora do escopo`);
   }
   if (t.vIICentavos > 0) {
     bloquear(ctx, nota, 'IMPORTACAO_OU_EXPORTACAO', 'Nota com imposto de importacao');
@@ -157,7 +185,8 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida): boolean {
       'Guia Pratico 3.2.4, C100 campo 15 e C190 campo 05 (lidos); regra de AL nao lida'
     );
   }
-  for (const item of nota.itens) {
+  // A lista de CST e da saida; na devolucao vale a matriz de credito.
+  for (const item of devolucao ? [] : nota.itens) {
     const cst = item.impostos.icms.cst;
     if (cst === null || CST_COM_ST.includes(cst)) continue;
     if (!CST_DE_SAIDA_ACEITOS.includes(cst)) {
@@ -178,13 +207,68 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida): boolean {
       'Guia Pratico 3.2.4, C100 campo 17 (p. 68)'
     );
   }
-  return ctx.pendencias.bloqueantes.length === antes;
+}
+
+/**
+ * Item da devolucao de venda emitida pela loja: mesma linha que a matriz da ao
+ * CFOP 1.202/2.202 de terceiros (sem credito, com aviso). Base, aliquota e
+ * imposto ficam zerados; o VL_RED_BC segue a regra da reducao de base.
+ */
+function escriturarItemDevolvido(
+  ctx: ContextoDaSaida,
+  nota: NotaFiscalLida,
+  item: ItemDaNota,
+  analitico: Analitico
+): void {
+  const icms = item.impostos.icms;
+  const decisao = decidirCreditoDeIcms({
+    cfopEntrada: item.cfop,
+    tipoItem: TIPO_DO_ITEM_NA_DEVOLUCAO,
+    cst: icms.cst,
+    csosn: icms.csosn,
+    vICMSCentavos: icms.vICMSCentavos,
+    vSTCentavos: icms.vICMSSTCentavos + icms.vFCPSTCentavos
+  });
+  const tributacao = decisao.tributacaoDoDeclarante;
+  if (decisao.linha !== 'DEVOLUCAO_DE_VENDA' || tributacao === null) {
+    ctx.pendencias.bloquear({
+      codigo: 'ITEM_FORA_DA_MATRIZ_DE_CREDITO',
+      mensagem:
+        `Item ${item.numero}: devolucao de venda (CFOP ${item.cfop}) com substituicao ` +
+        'tributaria ou sem CST nao esta na matriz de credito ' +
+        `(devolucao de emissao propria, ${identificacao(nota)})`,
+      registro: 'C190',
+      referencia: nota.chave,
+      fonte: `Matriz de credito versao ${VERSAO_MATRIZ_CREDITO}`
+    });
+    return;
+  }
+  const reducao = reducaoDoItem(nota, item, tributacao, ctx.pendencias);
+  if (reducao === null) return;
+  if (decisao.avisar) {
+    ctx.pendencias.avisar({
+      codigo: 'CREDITO_NAO_APROVEITADO',
+      mensagem:
+        `Item ${item.numero}: ${decisao.motivo} ` +
+        `(devolucao de emissao propria, ${identificacao(nota)})`,
+      registro: 'C190',
+      referencia: nota.chave,
+      fonte: `Matriz de credito versao ${decisao.versao}`
+    });
+  }
+  const linha = analitico.linha(`${icms.origem}${tributacao}`, item.cfop, formatarCentavos(0));
+  linha.valorOperacaoCentavos += valorDaOperacao(item);
+  linha.reducaoCentavos += reducao;
 }
 
 /**
  * Escritura uma NF-e 55 ou NFC-e 65 de emissao propria: C100 + C190 (+ C191),
  * nunca C170 (Guia 3.2.4, C100, excecoes 2 e 9, p. 63-64). Valores sempre do
  * XML autorizado. Devolve null quando a nota gerou pendencia bloqueante.
+ *
+ * A nota com tpNF 0 e entrada de emissao propria (IND_OPER 0, IND_EMIT 0; Guia
+ * 3.2.4, C100 campo 02, p. 66): so a devolucao de venda e escriturada, sem
+ * credito e sem C191.
  */
 export function escriturarSaida(
   nota: NotaFiscalLida,
@@ -214,8 +298,10 @@ export function escriturarSaida(
     );
   }
 
+  const devolucao = nota.tipoOperacao !== '1';
   const base = {
-    operacao: 'saida' as const,
+    operacao: devolucao ? ('entrada' as const) : ('saida' as const),
+    emissaoPropria: true,
     nota,
     dataDocumento: nota.dataEmissao,
     dataEntradaSaida: nota.dataEmissao,
@@ -247,7 +333,7 @@ export function escriturarSaida(
     return { ...base, cancelado: true, codigoParticipante: null };
   }
 
-  validarOperacao(ctx, nota);
+  validarOperacao(ctx, nota, devolucao);
 
   let codigoParticipante: string | null = null;
   if (nota.modelo === '55') {
@@ -264,6 +350,10 @@ export function escriturarSaida(
   const analitico = new Analitico();
   let fcp = 0;
   for (const item of nota.itens) {
+    if (devolucao) {
+      if (ehCfopDeDevolucaoDeVenda(item.cfop)) escriturarItemDevolvido(ctx, nota, item, analitico);
+      continue;
+    }
     const icms = item.impostos.icms;
     const tributacao = icms.cst ?? icms.csosn ?? '';
     const aliquota = aliquotaAnalitica(icms.pICMS, icms.pFCP);
@@ -335,13 +425,15 @@ export function escriturarSaida(
     freteCentavos: t.vFreteCentavos,
     seguroCentavos: t.vSegCentavos,
     outrasDespesasCentavos: t.vOutroCentavos,
-    baseCentavos: t.vBCCentavos,
-    icmsCentavos: t.vICMSCentavos + t.vFCPCentavos,
+    // Devolucao de venda: sem credito, base e imposto zerados, como nas entradas
+    // de terceiros sem credito; PIS/COFINS de entrada ficam vazios.
+    baseCentavos: devolucao ? 0 : t.vBCCentavos,
+    icmsCentavos: devolucao ? 0 : t.vICMSCentavos + t.vFCPCentavos,
     baseSTCentavos: nfce ? null : 0,
     icmsSTCentavos: nfce ? null : 0,
     ipiCentavos: nfce ? null : 0,
-    pisCentavos: semContribuicoes ? null : t.vPISCentavos,
-    cofinsCentavos: semContribuicoes ? null : t.vCOFINSCentavos,
+    pisCentavos: semContribuicoes || devolucao ? null : t.vPISCentavos,
+    cofinsCentavos: semContribuicoes || devolucao ? null : t.vCOFINSCentavos,
     pisSTCentavos: null,
     cofinsSTCentavos: null,
     analiticos: analitico.ordenadas(),

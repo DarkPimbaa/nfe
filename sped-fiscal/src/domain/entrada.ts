@@ -67,7 +67,11 @@ export const contabilistaSchema = z.object({
 });
 
 export const saidaSchema = z.object({
-  /** XML autorizado (nfeProc) da NF-e 55 ou NFC-e 65 de emissao propria. */
+  /**
+   * XML autorizado (nfeProc) da NF-e 55 ou NFC-e 65 de emissao propria. Inclui
+   * a NF-e 55 de devolucao de venda emitida pela loja (tpNF 0, CFOP 1.202 ou
+   * 2.202), que e escriturada como entrada de emissao propria.
+   */
   xml: texto,
   situacao: z.enum(['autorizada', 'cancelada'])
 });
@@ -180,6 +184,7 @@ export const instituicaoSchema = z.object({
   cnpj: texto,
   nome: texto,
   codigoMunicipio: z.string().regex(/^\d{7}$/),
+  /** Obrigatorio para gerar (END do 0150): a falta volta como pendencia bloqueante. */
   logradouro: z.string().optional(),
   numero: z.string().optional(),
   complemento: z.string().optional(),

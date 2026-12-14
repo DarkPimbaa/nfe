@@ -68,6 +68,12 @@ export class CadastroDeParticipantes {
     return participante.codigo;
   }
 
+  /** O documento (CNPJ/CPF) ja e participante do arquivo? */
+  possui(documento: string): boolean {
+    const procurado = semMascara(documento);
+    return [...this.porCodigo.values()].some((p) => p.documento === procurado);
+  }
+
   /**
    * Registra uma instituicao de pagamento (1601). Se o CNPJ ja e participante
    * por documento fiscal, reaproveita o codigo sem alterar o cadastro.

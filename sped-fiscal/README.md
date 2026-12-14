@@ -37,7 +37,7 @@ const resultado = gerarEfdIcmsIpi({
   atividade: 'outros',
   emitente,
   contabilista,
-  saidas, // [{ xml, situacao: 'autorizada' | 'cancelada' }]
+  saidas, // notas emitidas pela loja: [{ xml, situacao: 'autorizada' | 'cancelada' }]
   entradas, // [{ xml, dataEntrada, itens: [{ numeroItem, codigoItem, cfopEntrada, tipoItem }] }]
   itens, // fichas dos itens da loja
   saldoCredorAnteriorCentavos: 0,
@@ -85,9 +85,18 @@ Cada `Pendencia` tem `codigo` estável (por exemplo `PERIODO_ANTERIOR_A_2027`,
   quantidades e alíquotas, como texto decimal.
 - **Saídas** (NF-e e NFC-e próprias): C100 + C190 (+ C191 quando há FCP). Nunca C170. Cancelada
   leva só os campos da exceção do Guia Prático. Nota de homologação bloqueia.
+- **Devolução de venda emitida pela loja** (NF-e 55 com `tpNF` 0 e todos os itens no CFOP 1.202
+  ou 2.202): vai em `saidas`, junto das demais notas próprias, e sai como C100 de entrada com
+  emissão própria (`IND_OPER` 0, `IND_EMIT` 0) + C190, sem C170 e sem C191. Recebe a linha de
+  devolução de venda da matriz: sem crédito (base, alíquota e imposto zerados) e aviso
+  `CREDITO_NAO_APROVEITADO`. `DT_E_S` é o `dhSaiEnt` do XML quando cai entre a emissão e o fim do
+  período; senão, a data de emissão. Qualquer outra nota própria com `tpNF` 0 bloqueia
+  (`NOTA_PROPRIA_DE_ENTRADA`), inclusive devolução com ST (1.411/2.411).
 - **Entradas de terceiros**: C100 + C170 + C190, com o código de item da loja e a data de entrada
   informados pelo ERP. O crédito de ICMS é decidido por `decidirCreditoDeIcms`, função pura e
-  versionada (`VERSAO_MATRIZ_CREDITO`); o que fica fora da matriz bloqueia.
+  versionada (`VERSAO_MATRIZ_CREDITO`); o que fica fora da matriz bloqueia. CFOP 1.xxx com
+  fornecedor de outra UF, ou 2.xxx com fornecedor da mesma UF, não bloqueia: gera o aviso
+  `CFOP_INCOERENTE_COM_A_UF` e o CFOP vai para o arquivo como a loja escolheu.
 - **ST retida e IPI na entrada** não geram crédito e somam ao valor do item e da mercadoria.
 - **Redução de base (CST 20, 70 e 90)**: o `VL_RED_BC` do C190 é, por item, a base cheia
   (`vProd + vFrete + vSeg + vOutro − vDesc`, com o IPI só quando ele integra a base do ICMS) menos
@@ -102,10 +111,16 @@ Cada `Pendencia` tem `codigo` estável (por exemplo `PERIODO_ANTERIOR_A_2027`,
   vigência. Enquanto faltar linha na tabela, mês com valor a recolher bloqueia
   (`E116_SEM_TABELA`).
 - **ICMS antecipado de AL** (Lei 6.474/2004) não é escriturado nesta versão: o gerador devolve o
-  aviso `ICMS_ANTECIPADO_NAO_ESCRITURADO` com as entradas interestaduais do período.
+  aviso `ICMS_ANTECIPADO_NAO_ESCRITURADO` com as entradas interestaduais do período (CFOP 2.xxx,
+  inclusive a devolução de venda 2.202 emitida pela loja).
 - **1010**: as 13 respostas chegam na entrada; resposta faltando bloqueia. **1601**: um por
   instituição de pagamento, com o 0150 correspondente.
-- **Autovalidação**: antes de devolver o arquivo, o gerador confere C190 × C100, o fechamento do
+- **0150**: o campo `END` é obrigatório (Guia Prático 3.2.4, registro 0150, campo 10). Instituição
+  de pagamento ou intermediador sem logradouro bloqueia (`INSTITUICAO_SEM_ENDERECO`), e
+  participante de nota sem `xLgr` no XML também (`PARTICIPANTE_SEM_ENDERECO`). A instituição cujo
+  CNPJ já é participante por nota usa o 0150 da nota e não precisa de endereço.
+- **Autovalidação**: antes de devolver o arquivo, o gerador confere C190 × C100, o CFOP de cada
+  C190 contra o `IND_OPER` do documento, o `END` dos 0150, o fechamento do
   E110, E116 × valores a recolher, cadastros usados e as contagens do bloco 9. Qualquer falha vira
   pendência bloqueante.
 

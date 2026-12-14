@@ -1,12 +1,15 @@
 import { Pendencias } from '@sped/application/Pendencias';
 import { NotaFiscalLida, ParticipanteDaNota } from '@sped/domain/nota-fiscal';
 import { DadosDoParticipante } from '@sped/application/participantes';
-import { semMascara } from '@sped/shared/formato';
+import { formatarTexto, semMascara } from '@sped/shared/formato';
 
 /** cStat do protocolo que significa autorizacao de uso (mesma lista do @brasil-fiscal/core). */
 const CSTAT_AUTORIZADA = ['100', '120', '150'];
 
 export const FRETES_VALIDOS = ['0', '1', '2', '3', '4', '9'];
+
+/** O campo END (10) do 0150 e obrigatorio: coluna "Obrig" = O. */
+export const FONTE_DO_END_DO_0150 = 'Guia Pratico 3.2.4, registro 0150, campo 10 (p. 34)';
 
 export function identificacao(nota: NotaFiscalLida): string {
   return `modelo ${nota.modelo}, serie ${nota.serie}, numero ${nota.numero}`;
@@ -62,6 +65,18 @@ export function participanteDaNota(
       mensagem: `${papel} sem codigo de municipio no XML (${identificacao(nota)}): o 0150 exige COD_MUN`,
       registro: '0150',
       referencia: nota.chave
+    });
+    return null;
+  }
+  if (formatarTexto(parte.logradouro, 60) === '') {
+    pendencias.bloquear({
+      codigo: 'PARTICIPANTE_SEM_ENDERECO',
+      mensagem:
+        `${papel} sem logradouro no XML (${identificacao(nota)}): o campo END do 0150 e ` +
+        'obrigatorio',
+      registro: '0150',
+      referencia: nota.chave,
+      fonte: FONTE_DO_END_DO_0150
     });
     return null;
   }

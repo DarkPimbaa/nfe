@@ -1,4 +1,5 @@
 import { Pendencias } from '@sped/application/Pendencias';
+import { FONTE_DO_END_DO_0150 } from '@sped/application/documentos/comum';
 import { CadastroDeParticipantes } from '@sped/application/participantes';
 import {
   InstituicaoProps,
@@ -7,7 +8,7 @@ import {
 } from '@sped/domain/entrada';
 import { Registro, registro } from '@sped/domain/registro';
 import { formatarCentavos } from '@sped/shared/decimal';
-import { semMascara } from '@sped/shared/formato';
+import { formatarTexto, semMascara } from '@sped/shared/formato';
 
 type Pergunta = {
   readonly chave: keyof Respostas1010Props;
@@ -63,6 +64,30 @@ function instituicao(
     },
     dataFinal
   );
+}
+
+/**
+ * A instituicao vira um 0150, cujo END e obrigatorio. Sem logradouro, bloqueia
+ * em vez de emitir o campo vazio. Se o CNPJ ja e participante por documento
+ * fiscal, o 0150 sai com os dados do documento e o endereco daqui nao e usado.
+ */
+function enderecoInformado(
+  dados: InstituicaoProps,
+  papel: string,
+  cadastro: CadastroDeParticipantes,
+  pendencias: Pendencias
+): boolean {
+  if (cadastro.possui(dados.cnpj) || formatarTexto(dados.logradouro, 60) !== '') return true;
+  pendencias.bloquear({
+    codigo: 'INSTITUICAO_SEM_ENDERECO',
+    mensagem:
+      `${papel} "${dados.nome}" (CNPJ ${dados.cnpj}) sem logradouro: o campo END do 0150 e ` +
+      'obrigatorio',
+    registro: '0150',
+    referencia: dados.cnpj,
+    fonte: FONTE_DO_END_DO_0150
+  });
+  return false;
 }
 
 /**
@@ -159,6 +184,17 @@ export function montarBloco1(
         });
         continue;
       }
+      const comEndereco = [
+        enderecoInformado(
+          recebimento.instituicao,
+          'Instituicao de pagamento',
+          cadastro,
+          pendencias
+        ),
+        recebimento.intermediador === undefined ||
+          enderecoInformado(recebimento.intermediador, 'Intermediador', cadastro, pendencias)
+      ];
+      if (comEndereco.includes(false)) continue;
       const codigoIP = instituicao(recebimento.instituicao, cadastro, dados.dataFinal);
       const codigoIT = recebimento.intermediador
         ? instituicao(recebimento.intermediador, cadastro, dados.dataFinal)

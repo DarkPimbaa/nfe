@@ -48,6 +48,8 @@ export type ValorOpcional = number | null;
 
 export type DocumentoEscriturado = {
   readonly operacao: 'entrada' | 'saida';
+  /** IND_EMIT: emitido pelo declarante (true) ou por terceiros (false). */
+  readonly emissaoPropria: boolean;
   readonly cancelado: boolean;
   readonly nota: NotaFiscalLida;
   /** COD_PART; null quando o campo vai vazio (NFC-e e cancelada). */
