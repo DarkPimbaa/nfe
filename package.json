@@ -21,6 +21,8 @@
     "check:pub": "node scripts/check-publish.js",
     "build:core": "npm run build --workspace=@brasil-fiscal/core",
     "test:core": "npm test --workspace=@brasil-fiscal/core",
+    "build:sped-fiscal": "npm run build --workspace=@brasil-fiscal/sped-fiscal",
+    "test:sped-fiscal": "npm test --workspace=@brasil-fiscal/sped-fiscal",
     "publish:npm": "npm publish --access public --registry=https://registry.npmjs.org",
     "publish:github": "npm publish --registry=https://npm.pkg.github.com",
     "publish:all": "npm run publish:npm && npm run publish:github"
@@ -54,7 +56,8 @@
   },
   "type": "commonjs",
   "workspaces": [
-    "core"
+    "core",
+    "sped-fiscal"
   ],
   "devDependencies": {
     "@types/node": "^25.6.0",

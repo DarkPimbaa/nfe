@@ -1,0 +1,52 @@
+{
+  "name": "@brasil-fiscal/sped-fiscal",
+  "version": "0.1.0",
+  "description": "Gerador puro do arquivo da EFD ICMS/IPI (SPED Fiscal), leiaute 021. Recebe dados ja resolvidos e devolve o texto do arquivo e o relatorio de validacao. Sem banco, sem rede, sem relogio.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "tsx --test \"tests/**/*.spec.ts\""
+  },
+  "keywords": [
+    "fiscal",
+    "brasil",
+    "sped",
+    "efd",
+    "icms",
+    "ipi",
+    "typescript"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DarkPimbaa/nfe.git"
+  },
+  "bugs": {
+    "url": "https://github.com/DarkPimbaa/nfe/issues"
+  },
+  "homepage": "https://github.com/DarkPimbaa/nfe/tree/main/sped-fiscal",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "@typescript-eslint/eslint-plugin": "^8.58.2",
+    "@typescript-eslint/parser": "^8.58.2",
+    "eslint": "^10.2.1",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.8.3",
+    "tsc-alias": "^1.8.16",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.3"
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
+  }
+}
