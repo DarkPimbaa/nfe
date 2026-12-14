@@ -2,7 +2,13 @@ import { ProdutoProps } from '@nfe/domain/entities/Produto';
 import {
   IBSCBSProps,
   EnteTributanteProps,
-  CreditoPresumidoEnteProps
+  CreditoPresumidoEnteProps,
+  MonofasiaAdRemProps,
+  MonofasiaAdValoremTributacaoProps,
+  MonofasiaCbsAdValoremProps,
+  MonofasiaDiferencaBioProps,
+  MonofasiaIbsAdValoremProps,
+  MonofasiaRetidoProps
 } from '@nfe/domain/entities/IbsCbs';
 import { tag, tagGroup, formatNumber } from '../xml-helper';
 
@@ -99,60 +105,130 @@ function creditoPresumidoEnte(
   return tagGroup(nome, tag('pCredPres', formatNumber(credito.percentual, 4)) + valor);
 }
 
-/** gIBSCBSMono — tributacao monofasica. */
-function monofasia(ibs: IBSCBSProps): string {
-  const mono = ibs.monofasia;
-  if (!mono) return '';
+/** Tributo do grupo monofasico: define o sufixo das tags (IBS ou CBS). */
+type TributoMono = 'IBS' | 'CBS';
 
-  const padrao = mono.padrao
+/** gMonoRet e gpBioDiferenca: iguais em ad rem e ad valorem. */
+function monoRetidoEBio(
+  grupo: {
+    readonly retidoAnteriormente?: MonofasiaRetidoProps;
+    readonly diferencaBiocombustivel?: MonofasiaDiferencaBioProps;
+  },
+  t: TributoMono
+): string {
+  const ret = grupo.retidoAnteriormente
+    ? tagGroup('gMonoRet', tag(`v${t}MonoRet`, formatNumber(grupo.retidoAnteriormente.valor, 2)))
+    : '';
+
+  const bio = grupo.diferencaBiocombustivel
+    ? tagGroup(
+        'gpBioDiferenca',
+        tag('qBCBioComb', formatNumber(grupo.diferencaBiocombustivel.quantidade, 4)) +
+          tag(`v${t}Diferenca`, formatNumber(grupo.diferencaBiocombustivel.valor, 2))
+      )
+    : '';
+
+  return ret + bio;
+}
+
+/** gIBSMonoAdRem / gCBSMonoAdRem. */
+function monoAdRem(grupo: MonofasiaAdRemProps, t: TributoMono): string {
+  const padrao = grupo.padrao
     ? tagGroup(
         'gMonoPadrao',
-        tag('qBCMono', formatNumber(mono.padrao.quantidade, 4)) +
-          tag('adRemIBS', formatNumber(mono.padrao.aliquotaIbs, 4)) +
-          tag('adRemCBS', formatNumber(mono.padrao.aliquotaCbs, 4)) +
-          tag('vIBSMono', formatNumber(mono.padrao.valorIbs, 2)) +
-          tag('vCBSMono', formatNumber(mono.padrao.valorCbs, 2))
+        tag('qBCMono', formatNumber(grupo.padrao.quantidade, 4)) +
+          tag(`adRem${t}`, formatNumber(grupo.padrao.aliquota, 4)) +
+          tag(`v${t}Mono`, formatNumber(grupo.padrao.valor, 2))
       )
     : '';
 
-  const reten = mono.retencao
+  const reten = grupo.retencao
     ? tagGroup(
         'gMonoReten',
-        tag('qBCMonoReten', formatNumber(mono.retencao.quantidade, 4)) +
-          tag('adRemIBSReten', formatNumber(mono.retencao.aliquotaIbs, 4)) +
-          tag('vIBSMonoReten', formatNumber(mono.retencao.valorIbs, 2)) +
-          tag('adRemCBSReten', formatNumber(mono.retencao.aliquotaCbs, 4)) +
-          tag('vCBSMonoReten', formatNumber(mono.retencao.valorCbs, 2))
+        tag('qBCMonoReten', formatNumber(grupo.retencao.quantidade, 4)) +
+          tag(`adRem${t}Reten`, formatNumber(grupo.retencao.aliquota, 4)) +
+          tag(`v${t}MonoReten`, formatNumber(grupo.retencao.valor, 2))
       )
     : '';
 
-  const ret = mono.retidoAnteriormente
-    ? tagGroup(
-        'gMonoRet',
-        tag('qBCMonoRet', formatNumber(mono.retidoAnteriormente.quantidade, 4)) +
-          tag('adRemIBSRet', formatNumber(mono.retidoAnteriormente.aliquotaIbs, 4)) +
-          tag('vIBSMonoRet', formatNumber(mono.retidoAnteriormente.valorIbs, 2)) +
-          tag('adRemCBSRet', formatNumber(mono.retidoAnteriormente.aliquotaCbs, 4)) +
-          tag('vCBSMonoRet', formatNumber(mono.retidoAnteriormente.valorCbs, 2))
-      )
-    : '';
+  return tagGroup(`g${t}MonoAdRem`, padrao + reten + monoRetidoEBio(grupo, t));
+}
 
-  const dif = mono.diferimento
+/** gMonoReten da monofasia ad valorem (mesmo formato para IBS e CBS). */
+function monoRetencaoAdValorem(
+  retencao: MonofasiaAdValoremTributacaoProps | undefined,
+  t: TributoMono
+): string {
+  if (!retencao) return '';
+
+  return tagGroup(
+    'gMonoReten',
+    tag('vBCMonoReten', formatNumber(retencao.baseCalculo, 2)) +
+      tag('pAliqMonoReten', formatNumber(retencao.aliquota, 4)) +
+      tag(`v${t}MonoReten`, formatNumber(retencao.valor, 2))
+  );
+}
+
+/** gIBSMonoAdValorem: o padrao separa o IBS em UF e municipio. */
+function monoIbsAdValorem(grupo: MonofasiaIbsAdValoremProps): string {
+  const padrao = grupo.padrao
     ? tagGroup(
-        'gMonoDif',
-        tag('pDifIBS', formatNumber(mono.diferimento.percentualIbs, 4)) +
-          tag('vIBSMonoDif', formatNumber(mono.diferimento.valorIbs, 2)) +
-          tag('pDifCBS', formatNumber(mono.diferimento.percentualCbs, 4)) +
-          tag('vCBSMonoDif', formatNumber(mono.diferimento.valorCbs, 2))
+        'gMonoPadrao',
+        tag('vBCMono', formatNumber(grupo.padrao.baseCalculo, 2)) +
+          tag('pAliqMonoUF', formatNumber(grupo.padrao.aliquotaUf, 4)) +
+          tag('vIBSMonoUF', formatNumber(grupo.padrao.valorUf, 2)) +
+          tag('pAliqMonoMun', formatNumber(grupo.padrao.aliquotaMun, 4)) +
+          tag('vIBSMonoMun', formatNumber(grupo.padrao.valorMun, 2)) +
+          tag('vIBSMono', formatNumber(grupo.padrao.valor, 2))
       )
     : '';
 
   return tagGroup(
+    'gIBSMonoAdValorem',
+    padrao + monoRetencaoAdValorem(grupo.retencao, 'IBS') + monoRetidoEBio(grupo, 'IBS')
+  );
+}
+
+/** gCBSMonoAdValorem. */
+function monoCbsAdValorem(grupo: MonofasiaCbsAdValoremProps): string {
+  const padrao = grupo.padrao
+    ? tagGroup(
+        'gMonoPadrao',
+        tag('vBCMono', formatNumber(grupo.padrao.baseCalculo, 2)) +
+          tag('pAliqMonoCBS', formatNumber(grupo.padrao.aliquota, 4)) +
+          tag('vCBSMono', formatNumber(grupo.padrao.valor, 2))
+      )
+    : '';
+
+  return tagGroup(
+    'gCBSMonoAdValorem',
+    padrao + monoRetencaoAdValorem(grupo.retencao, 'CBS') + monoRetidoEBio(grupo, 'CBS')
+  );
+}
+
+/**
+ * gIBSCBSMono — tributacao monofasica (TMonofasia do PL 010h v1.03).
+ * Ordem do schema: grupo do IBS (ad rem OU ad valorem), grupo da CBS (ad rem
+ * OU ad valorem) e os dois totais do item. A exclusividade entre ad rem e ad
+ * valorem do mesmo tributo e validada na fronteira (Zod); aqui, se vierem os
+ * dois, vale o ad rem.
+ */
+function monofasia(ibs: IBSCBSProps): string {
+  const mono = ibs.monofasia;
+  if (!mono) return '';
+
+  let grupoIbs = '';
+  if (mono.ibsAdRem) grupoIbs = monoAdRem(mono.ibsAdRem, 'IBS');
+  else if (mono.ibsAdValorem) grupoIbs = monoIbsAdValorem(mono.ibsAdValorem);
+
+  let grupoCbs = '';
+  if (mono.cbsAdRem) grupoCbs = monoAdRem(mono.cbsAdRem, 'CBS');
+  else if (mono.cbsAdValorem) grupoCbs = monoCbsAdValorem(mono.cbsAdValorem);
+
+  return tagGroup(
     'gIBSCBSMono',
-    padrao +
-      reten +
-      ret +
-      dif +
+    grupoIbs +
+      grupoCbs +
       tag('vTotIBSMonoItem', formatNumber(mono.totalIbs, 2)) +
       tag('vTotCBSMonoItem', formatNumber(mono.totalCbs, 2))
   );
@@ -310,6 +386,9 @@ export function totaisIbsCbsDoItem(prod: ProdutoProps): TotaisIbsCbsItem | null 
   const base = ibs.baseCalculo ?? prod.valorTotal;
   const { ibsUf, ibsMun, cbs } = entes(ibs);
   const mono = ibs.monofasia;
+  // Mesma precedencia do grupo do item: ad rem, senao ad valorem.
+  const monoIbs = mono?.ibsAdRem ?? mono?.ibsAdValorem;
+  const monoCbs = mono?.cbsAdRem ?? mono?.cbsAdValorem;
   const cred = ibs.creditoPresumido;
 
   // gTransfCred e gAjusteCompet nao entram nos totais de tributacao.
@@ -332,12 +411,12 @@ export function totaisIbsCbsDoItem(prod: ProdutoProps): TotaisIbsCbsItem | null 
     credPresCondSusCbs: cred?.cbs?.valorCondicaoSuspensiva ?? 0,
     estornoIbs: ibs.estornoCredito?.valorIbs ?? 0,
     estornoCbs: ibs.estornoCredito?.valorCbs ?? 0,
-    monoIbs: mono?.padrao?.valorIbs ?? 0,
-    monoCbs: mono?.padrao?.valorCbs ?? 0,
-    monoIbsReten: mono?.retencao?.valorIbs ?? 0,
-    monoCbsReten: mono?.retencao?.valorCbs ?? 0,
-    monoIbsRet: mono?.retidoAnteriormente?.valorIbs ?? 0,
-    monoCbsRet: mono?.retidoAnteriormente?.valorCbs ?? 0,
+    monoIbs: monoIbs?.padrao?.valor ?? 0,
+    monoCbs: monoCbs?.padrao?.valor ?? 0,
+    monoIbsReten: monoIbs?.retencao?.valor ?? 0,
+    monoCbsReten: monoCbs?.retencao?.valor ?? 0,
+    monoIbsRet: monoIbs?.retidoAnteriormente?.valor ?? 0,
+    monoCbsRet: monoCbs?.retidoAnteriormente?.valor ?? 0,
     temMono: Boolean(mono),
     temTributacao
   };

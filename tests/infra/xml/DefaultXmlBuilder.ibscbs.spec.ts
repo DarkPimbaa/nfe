@@ -210,24 +210,194 @@ describe('DefaultXmlBuilder — IBS/CBS e regimes da reforma', () => {
         cst: '620',
         cClassTrib: '000003',
         monofasia: {
-          padrao: {
-            quantidade: 100,
-            aliquotaIbs: 0.01,
-            aliquotaCbs: 0.09,
-            valorIbs: 1,
-            valorCbs: 9
-          },
-          diferimento: { percentualIbs: 50, valorIbs: 0.5, percentualCbs: 50, valorCbs: 4.5 },
+          ibsAdRem: { padrao: { quantidade: 100, aliquota: 0.01, valor: 1 } },
+          cbsAdRem: { padrao: { quantidade: 100, aliquota: 0.09, valor: 9 } },
           totalIbs: 1,
           totalCbs: 9
         }
       })
     );
 
-    assert.ok(xml.includes('<gIBSCBSMono><gMonoPadrao><qBCMono>100.0000</qBCMono>'));
-    assert.ok(xml.includes('<gMonoDif><pDifIBS>50.0000</pDifIBS>'));
-    assert.ok(xml.includes('<vTotIBSMonoItem>1.00</vTotIBSMonoItem>'));
+    assert.ok(
+      xml.includes(
+        '<gIBSCBSMono>' +
+          '<gIBSMonoAdRem><gMonoPadrao><qBCMono>100.0000</qBCMono>' +
+          '<adRemIBS>0.0100</adRemIBS><vIBSMono>1.00</vIBSMono></gMonoPadrao></gIBSMonoAdRem>' +
+          '<gCBSMonoAdRem><gMonoPadrao><qBCMono>100.0000</qBCMono>' +
+          '<adRemCBS>0.0900</adRemCBS><vCBSMono>9.00</vCBSMono></gMonoPadrao></gCBSMonoAdRem>' +
+          '<vTotIBSMonoItem>1.00</vTotIBSMonoItem><vTotCBSMonoItem>9.00</vTotCBSMonoItem>' +
+          '</gIBSCBSMono>'
+      )
+    );
     assert.ok(!xml.includes('<gIBSCBS>'));
+    assert.ok(
+      xml.includes(
+        '<gMono><vIBSMono>1.00</vIBSMono><vCBSMono>9.00</vCBSMono>' +
+          '<vIBSMonoReten>0.00</vIBSMonoReten><vCBSMonoReten>0.00</vCBSMonoReten>' +
+          '<vIBSMonoRet>0.00</vIBSMonoRet><vCBSMonoRet>0.00</vCBSMonoRet></gMono>'
+      )
+    );
+  });
+
+  it('monofasia ad rem: retencao, retido anteriormente e diferenca de biocombustivel', () => {
+    const xml = validar(
+      nfeComIbsCbs({
+        cst: '620',
+        cClassTrib: '000003',
+        monofasia: {
+          ibsAdRem: {
+            retencao: { quantidade: 50, aliquota: 0.02, valor: 1 },
+            retidoAnteriormente: { valor: 0.4 },
+            diferencaBiocombustivel: { quantidade: 3, valor: 0.06 }
+          },
+          cbsAdRem: {
+            retencao: { quantidade: 50, aliquota: 0.1, valor: 5 },
+            retidoAnteriormente: { valor: 2.5 },
+            diferencaBiocombustivel: { quantidade: 3, valor: 0.3 }
+          },
+          totalIbs: 0,
+          totalCbs: 0
+        }
+      })
+    );
+
+    assert.ok(
+      xml.includes(
+        '<gIBSMonoAdRem>' +
+          '<gMonoReten><qBCMonoReten>50.0000</qBCMonoReten>' +
+          '<adRemIBSReten>0.0200</adRemIBSReten><vIBSMonoReten>1.00</vIBSMonoReten></gMonoReten>' +
+          '<gMonoRet><vIBSMonoRet>0.40</vIBSMonoRet></gMonoRet>' +
+          '<gpBioDiferenca><qBCBioComb>3.0000</qBCBioComb>' +
+          '<vIBSDiferenca>0.06</vIBSDiferenca></gpBioDiferenca>' +
+          '</gIBSMonoAdRem>'
+      )
+    );
+    assert.ok(
+      xml.includes(
+        '<gCBSMonoAdRem>' +
+          '<gMonoReten><qBCMonoReten>50.0000</qBCMonoReten>' +
+          '<adRemCBSReten>0.1000</adRemCBSReten><vCBSMonoReten>5.00</vCBSMonoReten></gMonoReten>' +
+          '<gMonoRet><vCBSMonoRet>2.50</vCBSMonoRet></gMonoRet>' +
+          '<gpBioDiferenca><qBCBioComb>3.0000</qBCBioComb>' +
+          '<vCBSDiferenca>0.30</vCBSDiferenca></gpBioDiferenca>' +
+          '</gCBSMonoAdRem>'
+      )
+    );
+    assert.ok(
+      xml.includes(
+        '<gMono><vIBSMono>0.00</vIBSMono><vCBSMono>0.00</vCBSMono>' +
+          '<vIBSMonoReten>1.00</vIBSMonoReten><vCBSMonoReten>5.00</vCBSMonoReten>' +
+          '<vIBSMonoRet>0.40</vIBSMonoRet><vCBSMonoRet>2.50</vCBSMonoRet></gMono>'
+      )
+    );
+  });
+
+  it('monofasia ad valorem: IBS separado em UF e municipio, CBS com aliquota unica', () => {
+    const xml = validar(
+      nfeComIbsCbs({
+        cst: '620',
+        cClassTrib: '000003',
+        monofasia: {
+          ibsAdValorem: {
+            padrao: {
+              baseCalculo: 100,
+              aliquotaUf: 0.1,
+              valorUf: 0.1,
+              aliquotaMun: 0.05,
+              valorMun: 0.05,
+              valor: 0.15
+            },
+            retencao: { baseCalculo: 100, aliquota: 0.15, valor: 0.15 },
+            retidoAnteriormente: { valor: 0.03 },
+            diferencaBiocombustivel: { quantidade: 2, valor: 0.01 }
+          },
+          cbsAdValorem: {
+            padrao: { baseCalculo: 100, aliquota: 0.9, valor: 0.9 },
+            retencao: { baseCalculo: 100, aliquota: 0.9, valor: 0.9 },
+            retidoAnteriormente: { valor: 0.2 },
+            diferencaBiocombustivel: { quantidade: 2, valor: 0.02 }
+          },
+          totalIbs: 0.15,
+          totalCbs: 0.9
+        }
+      })
+    );
+
+    assert.ok(
+      xml.includes(
+        '<gIBSCBSMono><gIBSMonoAdValorem>' +
+          '<gMonoPadrao><vBCMono>100.00</vBCMono>' +
+          '<pAliqMonoUF>0.1000</pAliqMonoUF><vIBSMonoUF>0.10</vIBSMonoUF>' +
+          '<pAliqMonoMun>0.0500</pAliqMonoMun><vIBSMonoMun>0.05</vIBSMonoMun>' +
+          '<vIBSMono>0.15</vIBSMono></gMonoPadrao>' +
+          '<gMonoReten><vBCMonoReten>100.00</vBCMonoReten>' +
+          '<pAliqMonoReten>0.1500</pAliqMonoReten>' +
+          '<vIBSMonoReten>0.15</vIBSMonoReten></gMonoReten>' +
+          '<gMonoRet><vIBSMonoRet>0.03</vIBSMonoRet></gMonoRet>' +
+          '<gpBioDiferenca><qBCBioComb>2.0000</qBCBioComb>' +
+          '<vIBSDiferenca>0.01</vIBSDiferenca></gpBioDiferenca>' +
+          '</gIBSMonoAdValorem>'
+      )
+    );
+    assert.ok(
+      xml.includes(
+        '<gCBSMonoAdValorem>' +
+          '<gMonoPadrao><vBCMono>100.00</vBCMono>' +
+          '<pAliqMonoCBS>0.9000</pAliqMonoCBS><vCBSMono>0.90</vCBSMono></gMonoPadrao>' +
+          '<gMonoReten><vBCMonoReten>100.00</vBCMonoReten>' +
+          '<pAliqMonoReten>0.9000</pAliqMonoReten>' +
+          '<vCBSMonoReten>0.90</vCBSMonoReten></gMonoReten>' +
+          '<gMonoRet><vCBSMonoRet>0.20</vCBSMonoRet></gMonoRet>' +
+          '<gpBioDiferenca><qBCBioComb>2.0000</qBCBioComb>' +
+          '<vCBSDiferenca>0.02</vCBSDiferenca></gpBioDiferenca>' +
+          '</gCBSMonoAdValorem>' +
+          '<vTotIBSMonoItem>0.15</vTotIBSMonoItem><vTotCBSMonoItem>0.90</vTotCBSMonoItem>'
+      )
+    );
+    assert.ok(
+      xml.includes(
+        '<gMono><vIBSMono>0.15</vIBSMono><vCBSMono>0.90</vCBSMono>' +
+          '<vIBSMonoReten>0.15</vIBSMonoReten><vCBSMonoReten>0.90</vCBSMonoReten>' +
+          '<vIBSMonoRet>0.03</vIBSMonoRet><vCBSMonoRet>0.20</vCBSMonoRet></gMono>'
+      )
+    );
+  });
+
+  it('monofasia mista (IBS ad valorem + CBS ad rem) e so de um tributo', () => {
+    const misto = validar(
+      nfeComIbsCbs({
+        cst: '620',
+        cClassTrib: '000003',
+        monofasia: {
+          ibsAdValorem: { retidoAnteriormente: { valor: 0.5 } },
+          cbsAdRem: { padrao: { quantidade: 10, aliquota: 0.5, valor: 5 } },
+          totalIbs: 0,
+          totalCbs: 5
+        }
+      })
+    );
+
+    assert.ok(
+      misto.includes(
+        '<gIBSCBSMono><gIBSMonoAdValorem><gMonoRet><vIBSMonoRet>0.50</vIBSMonoRet></gMonoRet>' +
+          '</gIBSMonoAdValorem><gCBSMonoAdRem><gMonoPadrao><qBCMono>10.0000</qBCMono>'
+      )
+    );
+
+    const soCbs = validar(
+      nfeComIbsCbs({
+        cst: '620',
+        cClassTrib: '000003',
+        monofasia: {
+          cbsAdValorem: { padrao: { baseCalculo: 100, aliquota: 0.9, valor: 0.9 } },
+          totalIbs: 0,
+          totalCbs: 0.9
+        }
+      })
+    );
+
+    assert.ok(soCbs.includes('<gIBSCBSMono><gCBSMonoAdValorem><gMonoPadrao>'));
+    assert.ok(!soCbs.includes('gIBSMonoAd'));
   });
 
   it('deve emitir gTransfCred', () => {

@@ -483,6 +483,35 @@ Alternativas ao `gIBSCBS`, mutuamente exclusivas: `monofasia` (gIBSCBSMono),
 Os valores sao calculados pela aliquota efetiva quando ha reducao, e somados no
 `IBSCBSTot`.
 
+A monofasia (CST 620) segue o `TMonofasia` do pacote de schemas PL 010h v1.03:
+IBS e CBS em grupos separados, cada um ad rem (por quantidade) OU ad valorem
+(por valor) — nunca os dois do mesmo tributo.
+
+```typescript
+ibsCbs: {
+  cst: '620',
+  cClassTrib: '000003',
+  monofasia: {
+    ibsAdRem: {                                             // gIBSMonoAdRem
+      padrao: { quantidade: 100, aliquota: 0.01, valor: 1 }, // gMonoPadrao
+      retidoAnteriormente: { valor: 0.4 }                    // gMonoRet
+    },
+    cbsAdValorem: {                                         // gCBSMonoAdValorem
+      padrao: { baseCalculo: 100, aliquota: 0.9, valor: 0.9 }
+    },
+    totalIbs: 1,                                            // vTotIBSMonoItem
+    totalCbs: 0.9                                           // vTotCBSMonoItem
+  }
+}
+```
+
+Cada grupo aceita `padrao`, `retencao` (gMonoReten), `retidoAnteriormente`
+(gMonoRet, so o valor) e `diferencaBiocombustivel` (gpBioDiferenca). No
+`ibsAdValorem.padrao` o IBS vem separado: `aliquotaUf`/`valorUf`,
+`aliquotaMun`/`valorMun` e `valor`. O formato anterior (`padrao`, `retencao`,
+`retidoAnteriormente` e `diferimento` direto na `monofasia`) e recusado na
+validacao: o `gMonoDif` nao existe mais no schema.
+
 ### Municipios e paises
 
 ```typescript

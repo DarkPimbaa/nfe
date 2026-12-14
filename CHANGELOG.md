@@ -82,6 +82,25 @@ display, nunca XML autorizado); `parseNFeXml(xml, { espelho: true })` aceita Id
 
 ### Changed
 
+- **BREAKING — monofasia do IBS/CBS (`ibsCbs.monofasia`, CST 620)**: o
+  contrato passa a seguir o `TMonofasia` do pacote de schemas PL 010h v1.03.
+  IBS e CBS vao em grupos separados, cada um ad rem OU ad valorem:
+  `ibsAdRem`/`ibsAdValorem` e `cbsAdRem`/`cbsAdValorem`, com `padrao`,
+  `retencao`, `retidoAnteriormente` (so `valor`) e `diferencaBiocombustivel`
+  (gpBioDiferenca, novo). `totalIbs`/`totalCbs` nao mudam. Saem os tipos
+  `MonofasiaPadraoProps`, `MonofasiaRetencaoProps` e
+  `MonofasiaDiferimentoProps`; entram `MonofasiaAdRemProps`,
+  `MonofasiaAdRemTributacaoProps`, `MonofasiaIbsAdValoremProps`,
+  `MonofasiaIbsAdValoremPadraoProps`, `MonofasiaCbsAdValoremProps`,
+  `MonofasiaAdValoremTributacaoProps`, `MonofasiaRetidoProps` e
+  `MonofasiaDiferencaBioProps`. O diferimento da monofasia (`gMonoDif`) nao
+  existe mais no schema e saiu do contrato. Migracao do ad rem:
+  `padrao: { quantidade, aliquotaIbs, valorIbs, aliquotaCbs, valorCbs }` vira
+  `ibsAdRem: { padrao: { quantidade, aliquota, valor } }` +
+  `cbsAdRem: { padrao: { quantidade, aliquota, valor } }` (idem `retencao`);
+  `retidoAnteriormente` leva so `{ valor }` em cada tributo. O formato
+  anterior e recusado na validacao (chave nao reconhecida em
+  `ibsCbs.monofasia`) em vez de descartado.
 - **(R16)** Contrato de erro do `transmitir`/`retransmitirContingencia`: falha
   de rede/timeout deixa de propagar o erro original cru e passa a lancar
   `SefazComunicacaoError` (o original fica em `causa`/`cause`). Quem trata
@@ -95,6 +114,15 @@ display, nunca XML autorizado); `parseNFeXml(xml, { espelho: true })` aceita Id
 
 ### Fixed
 
+- **Monofasia do IBS/CBS recusada pelo schema**: desde a atualizacao do
+  pacote para o PL 010h v1.03 o gerador ainda emitia `gMonoPadrao`,
+  `gMonoReten`, `gMonoRet` e `gMonoDif` direto no `gIBSCBSMono`, com IBS e CBS
+  juntos; o XSD exige `gIBSMonoAdRem`/`gIBSMonoAdValorem` e
+  `gCBSMonoAdRem`/`gCBSMonoAdValorem`. Toda NF-e com `monofasia` falhava na
+  validacao de schema. Os totais (`gMono` do `IBSCBSTot`) passam a ler o grupo
+  informado, ad rem ou ad valorem. Lido: so o XSD
+  (`schemas/DFeTiposBasicos_v1.00.xsd`); o texto da NT (regras de validacao
+  e quando usar cada grupo) nao foi conferido.
 - **(R19)** Autorizacao de uso eh `cStat` 100, 120 e 150 (NT 2026.002 v1.00,
   lida; o texto da v1.11 nao foi conferido).
   Antes so o 100 autorizava: 150 ("autorizado o uso, fora de prazo" — NF-e 55

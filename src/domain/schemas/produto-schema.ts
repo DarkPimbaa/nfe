@@ -173,6 +173,79 @@ const creditoPresumidoEnteSchema = z
     message: 'Informe vCredPres ou vCredPresCondSus no credito presumido'
   });
 
+const monoRetidoSchema = z.object({ valor: z.number().min(0) });
+
+const monoDiferencaBioSchema = z.object({
+  quantidade: z.number().min(0),
+  valor: z.number().min(0)
+});
+
+const monoAdRemTributacaoSchema = z.object({
+  quantidade: z.number().min(0),
+  aliquota: z.number().min(0),
+  valor: z.number().min(0)
+});
+
+const monoAdValoremTributacaoSchema = z.object({
+  baseCalculo: z.number().min(0),
+  aliquota: z.number().min(0),
+  valor: z.number().min(0)
+});
+
+const monoAdRemSchema = z.object({
+  padrao: monoAdRemTributacaoSchema.optional(),
+  retencao: monoAdRemTributacaoSchema.optional(),
+  retidoAnteriormente: monoRetidoSchema.optional(),
+  diferencaBiocombustivel: monoDiferencaBioSchema.optional()
+});
+
+const monoIbsAdValoremSchema = z.object({
+  padrao: z
+    .object({
+      baseCalculo: z.number().min(0),
+      aliquotaUf: z.number().min(0),
+      valorUf: z.number().min(0),
+      aliquotaMun: z.number().min(0),
+      valorMun: z.number().min(0),
+      valor: z.number().min(0)
+    })
+    .optional(),
+  retencao: monoAdValoremTributacaoSchema.optional(),
+  retidoAnteriormente: monoRetidoSchema.optional(),
+  diferencaBiocombustivel: monoDiferencaBioSchema.optional()
+});
+
+const monoCbsAdValoremSchema = z.object({
+  padrao: monoAdValoremTributacaoSchema.optional(),
+  retencao: monoAdValoremTributacaoSchema.optional(),
+  retidoAnteriormente: monoRetidoSchema.optional(),
+  diferencaBiocombustivel: monoDiferencaBioSchema.optional()
+});
+
+/**
+ * gIBSCBSMono (TMonofasia do PL 010h v1.03). Objeto estrito de proposito: o
+ * formato anterior (`padrao`/`retencao`/`retidoAnteriormente`/`diferimento`
+ * direto na monofasia) e recusado em vez de descartado — descartado, a nota
+ * sairia so com os totais e passaria no schema sem o tributo.
+ */
+export const monofasiaIbsCbsSchema = z
+  .strictObject({
+    ibsAdRem: monoAdRemSchema.optional(),
+    ibsAdValorem: monoIbsAdValoremSchema.optional(),
+    cbsAdRem: monoAdRemSchema.optional(),
+    cbsAdValorem: monoCbsAdValoremSchema.optional(),
+    totalIbs: z.number().min(0),
+    totalCbs: z.number().min(0)
+  })
+  .refine((m) => !(m.ibsAdRem && m.ibsAdValorem), {
+    message: 'Monofasia do IBS: informe ibsAdRem ou ibsAdValorem, nunca os dois',
+    path: ['ibsAdValorem']
+  })
+  .refine((m) => !(m.cbsAdRem && m.cbsAdValorem), {
+    message: 'Monofasia da CBS: informe cbsAdRem ou cbsAdValorem, nunca os dois',
+    path: ['cbsAdValorem']
+  });
+
 export const ibsCbsSchema = z.object({
   cst: z.string().length(3),
   cClassTrib: z.string().length(6),
@@ -206,47 +279,7 @@ export const ibsCbsSchema = z.object({
       valorCbs: z.number().min(0)
     })
     .optional(),
-  monofasia: z
-    .object({
-      padrao: z
-        .object({
-          quantidade: z.number().min(0),
-          aliquotaIbs: z.number().min(0),
-          aliquotaCbs: z.number().min(0),
-          valorIbs: z.number().min(0),
-          valorCbs: z.number().min(0)
-        })
-        .optional(),
-      retencao: z
-        .object({
-          quantidade: z.number().min(0),
-          aliquotaIbs: z.number().min(0),
-          valorIbs: z.number().min(0),
-          aliquotaCbs: z.number().min(0),
-          valorCbs: z.number().min(0)
-        })
-        .optional(),
-      retidoAnteriormente: z
-        .object({
-          quantidade: z.number().min(0),
-          aliquotaIbs: z.number().min(0),
-          valorIbs: z.number().min(0),
-          aliquotaCbs: z.number().min(0),
-          valorCbs: z.number().min(0)
-        })
-        .optional(),
-      diferimento: z
-        .object({
-          percentualIbs: z.number().min(0).max(100),
-          valorIbs: z.number().min(0),
-          percentualCbs: z.number().min(0).max(100),
-          valorCbs: z.number().min(0)
-        })
-        .optional(),
-      totalIbs: z.number().min(0),
-      totalCbs: z.number().min(0)
-    })
-    .optional(),
+  monofasia: monofasiaIbsCbsSchema.optional(),
   transferenciaCredito: z
     .object({ valorIbs: z.number().min(0), valorCbs: z.number().min(0) })
     .optional(),

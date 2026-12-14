@@ -66,42 +66,99 @@ export type TributacaoCompraGovProps = {
   readonly valorCbs: number;
 };
 
-/** gMonoPadrao — monofasia padrao. */
-export type MonofasiaPadraoProps = {
-  /** qBCMono — quantidade tributada. */
+/**
+ * gMonoPadrao / gMonoReten da monofasia ad rem (por quantidade). O formato e
+ * o mesmo para IBS e CBS: mudam so os nomes das tags.
+ */
+export type MonofasiaAdRemTributacaoProps = {
+  /** qBCMono / qBCMonoReten — quantidade tributada. */
   readonly quantidade: number;
-  /** adRemIBS — aliquota ad rem do IBS. */
-  readonly aliquotaIbs: number;
-  /** adRemCBS — aliquota ad rem da CBS. */
-  readonly aliquotaCbs: number;
-  readonly valorIbs: number;
-  readonly valorCbs: number;
+  /** adRemIBS / adRemCBS (ou adRemIBSReten / adRemCBSReten) — aliquota ad rem. */
+  readonly aliquota: number;
+  /** vIBSMono / vCBSMono (ou vIBSMonoReten / vCBSMonoReten). */
+  readonly valor: number;
 };
 
-/** gMonoReten — monofasia com retencao. */
-export type MonofasiaRetencaoProps = {
+/** gMonoRet — tributo retido anteriormente: o leiaute so tem o valor. */
+export type MonofasiaRetidoProps = {
+  /** vIBSMonoRet / vCBSMonoRet. */
+  readonly valor: number;
+};
+
+/** gpBioDiferenca — mistura de EAC com gasolina A fora do percentual obrigatorio. */
+export type MonofasiaDiferencaBioProps = {
+  /** qBCBioComb — quantidade de biocombustivel a recolher ou a ressarcir. */
   readonly quantidade: number;
-  readonly aliquotaIbs: number;
-  readonly valorIbs: number;
-  readonly aliquotaCbs: number;
-  readonly valorCbs: number;
+  /** vIBSDiferenca / vCBSDiferenca. */
+  readonly valor: number;
 };
 
-/** gMonoDif — monofasia com diferimento. */
-export type MonofasiaDiferimentoProps = {
-  readonly percentualIbs: number;
-  readonly valorIbs: number;
-  readonly percentualCbs: number;
-  readonly valorCbs: number;
+/** gIBSMonoAdRem / gCBSMonoAdRem — monofasia por quantidade. */
+export type MonofasiaAdRemProps = {
+  readonly padrao?: MonofasiaAdRemTributacaoProps;
+  /** gMonoReten — sujeita a retencao. */
+  readonly retencao?: MonofasiaAdRemTributacaoProps;
+  readonly retidoAnteriormente?: MonofasiaRetidoProps;
+  readonly diferencaBiocombustivel?: MonofasiaDiferencaBioProps;
 };
 
-/** gIBSCBSMono — tributacao monofasica de IBS/CBS. */
+/** gMonoPadrao do gIBSMonoAdValorem: o IBS vem separado em UF e municipio. */
+export type MonofasiaIbsAdValoremPadraoProps = {
+  /** vBCMono — valor tributado. */
+  readonly baseCalculo: number;
+  /** pAliqMonoUF. */
+  readonly aliquotaUf: number;
+  /** vIBSMonoUF. */
+  readonly valorUf: number;
+  /** pAliqMonoMun. */
+  readonly aliquotaMun: number;
+  /** vIBSMonoMun. */
+  readonly valorMun: number;
+  /** vIBSMono — valor do IBS monofasico. */
+  readonly valor: number;
+};
+
+/**
+ * gMonoReten da monofasia ad valorem (IBS e CBS) e gMonoPadrao do
+ * gCBSMonoAdValorem: base, aliquota e valor.
+ */
+export type MonofasiaAdValoremTributacaoProps = {
+  /** vBCMono / vBCMonoReten — valor tributado. */
+  readonly baseCalculo: number;
+  /** pAliqMonoCBS / pAliqMonoReten. */
+  readonly aliquota: number;
+  /** vCBSMono / vIBSMonoReten / vCBSMonoReten. */
+  readonly valor: number;
+};
+
+/** gIBSMonoAdValorem — monofasia do IBS por valor. */
+export type MonofasiaIbsAdValoremProps = {
+  readonly padrao?: MonofasiaIbsAdValoremPadraoProps;
+  readonly retencao?: MonofasiaAdValoremTributacaoProps;
+  readonly retidoAnteriormente?: MonofasiaRetidoProps;
+  readonly diferencaBiocombustivel?: MonofasiaDiferencaBioProps;
+};
+
+/** gCBSMonoAdValorem — monofasia da CBS por valor. */
+export type MonofasiaCbsAdValoremProps = {
+  readonly padrao?: MonofasiaAdValoremTributacaoProps;
+  readonly retencao?: MonofasiaAdValoremTributacaoProps;
+  readonly retidoAnteriormente?: MonofasiaRetidoProps;
+  readonly diferencaBiocombustivel?: MonofasiaDiferencaBioProps;
+};
+
+/**
+ * gIBSCBSMono — tributacao monofasica de IBS/CBS (CST 620), no formato do
+ * `TMonofasia` do pacote de schemas PL 010h v1.03: IBS e CBS em grupos
+ * separados, cada um ad rem OU ad valorem (nunca os dois do mesmo tributo).
+ * O grupo de diferimento (`gMonoDif`) do formato anterior nao existe mais no
+ * schema.
+ */
 export type MonofasiaIbsCbsProps = {
-  readonly padrao?: MonofasiaPadraoProps;
-  readonly retencao?: MonofasiaRetencaoProps;
-  /** gMonoRet — imposto retido anteriormente. */
-  readonly retidoAnteriormente?: MonofasiaRetencaoProps;
-  readonly diferimento?: MonofasiaDiferimentoProps;
+  readonly ibsAdRem?: MonofasiaAdRemProps;
+  readonly ibsAdValorem?: MonofasiaIbsAdValoremProps;
+  readonly cbsAdRem?: MonofasiaAdRemProps;
+  readonly cbsAdValorem?: MonofasiaCbsAdValoremProps;
   /** vTotIBSMonoItem — total do IBS monofasico do item. */
   readonly totalIbs: number;
   /** vTotCBSMonoItem — total da CBS monofasica do item. */
