@@ -196,4 +196,77 @@ describe('parseNFeCompra', () => {
       name: 'NFeCompraError'
     });
   });
+
+  it('extrai ambiente, finalidade e destino da operacao do grupo ide', () => {
+    const compra = parseNFeCompra(SAMPLE_NFE_COMPRA_XML);
+    assert.equal(compra.tpAmb, '2');
+    assert.equal(compra.finNFe, '1');
+    assert.equal(compra.idDest, '1');
+  });
+
+  it('extrai reducao de base e devolve null para FCP e credito do Simples ausentes', () => {
+    const compra = parseNFeCompra(SAMPLE_NFE_COMPRA_XML);
+    assert.equal(compra.itens[1].icms.pRedBC, '10.0000');
+    const icms = compra.itens[0].icms;
+    assert.equal(icms.pRedBC, null);
+    assert.equal(icms.vBCFCP, null);
+    assert.equal(icms.pFCP, null);
+    assert.equal(icms.vFCP, null);
+    assert.equal(icms.vBCFCPST, null);
+    assert.equal(icms.pFCPST, null);
+    assert.equal(icms.vFCPST, null);
+    assert.equal(icms.vBCFCPSTRet, null);
+    assert.equal(icms.pFCPSTRet, null);
+    assert.equal(icms.vFCPSTRet, null);
+    assert.equal(icms.pCredSN, null);
+    assert.equal(icms.vCredICMSSN, null);
+  });
+
+  it('extrai o FCP proprio e o FCP de ST sem misturar com vICMS e vICMSST', () => {
+    const comFcp = SAMPLE_NFE_COMPRA_XML.replace(
+      '<vICMS>253.30</vICMS>\n</ICMS00>',
+      '<vICMS>253.30</vICMS>\n<vBCFCP>1490.00</vBCFCP>\n<pFCP>2.0000</pFCP>\n' +
+        '<vFCP>29.80</vFCP>\n<vBCFCPST>1600.00</vBCFCPST>\n<pFCPST>1.0000</pFCPST>\n' +
+        '<vFCPST>16.00</vFCPST>\n</ICMS00>'
+    );
+    assert.notEqual(comFcp, SAMPLE_NFE_COMPRA_XML);
+    const icms = parseNFeCompra(comFcp).itens[0].icms;
+    assert.equal(icms.vBC, '1490.00');
+    assert.equal(icms.vICMS, '253.30');
+    assert.equal(icms.vBCFCP, '1490.00');
+    assert.equal(icms.pFCP, '2.0000');
+    assert.equal(icms.vFCP, '29.80');
+    assert.equal(icms.vBCFCPST, '1600.00');
+    assert.equal(icms.pFCPST, '1.0000');
+    assert.equal(icms.vFCPST, '16.00');
+  });
+
+  it('extrai o FCP retido anteriormente e o credito do Simples Nacional', () => {
+    const comRetido = SAMPLE_NFE_COMPRA_XML.replace(
+      '<vICMSSTRet>170.00</vICMSSTRet>\n</ICMSSN500>',
+      '<vICMSSTRet>170.00</vICMSSTRet>\n<vBCFCPSTRet>1000.00</vBCFCPSTRet>\n' +
+        '<pFCPSTRet>2.0000</pFCPSTRet>\n<vFCPSTRet>20.00</vFCPSTRet>\n' +
+        '<pCredSN>1.2500</pCredSN>\n<vCredICMSSN>12.50</vCredICMSSN>\n</ICMSSN500>'
+    );
+    assert.notEqual(comRetido, SAMPLE_NFE_COMPRA_XML);
+    const item = parseNFeCompra(comRetido).itens.find((i) => i.csosn === '500');
+    assert.equal(item?.icms.vICMSSTRet, '170.00');
+    assert.equal(item?.icms.vBCFCPSTRet, '1000.00');
+    assert.equal(item?.icms.pFCPSTRet, '2.0000');
+    assert.equal(item?.icms.vFCPSTRet, '20.00');
+    assert.equal(item?.icms.pCredSN, '1.2500');
+    assert.equal(item?.icms.vCredICMSSN, '12.50');
+  });
+
+  it('extrai o CNPJ da instituicao de pagamento do grupo card', () => {
+    const comCartao = SAMPLE_NFE_COMPRA_XML.replace(
+      '<tPag>17</tPag>\n<vPag>1745.00</vPag>\n<indPag>1</indPag>\n',
+      '<tPag>17</tPag>\n<vPag>1745.00</vPag>\n<indPag>1</indPag>\n<card>\n' +
+        '<tpIntegra>2</tpIntegra>\n<CNPJ>55666777000105</CNPJ>\n</card>\n'
+    );
+    assert.notEqual(comCartao, SAMPLE_NFE_COMPRA_XML);
+    const compra = parseNFeCompra(comCartao);
+    assert.equal(compra.pagamentos[0].cnpjInstituicao, undefined);
+    assert.equal(compra.pagamentos[1].cnpjInstituicao, '55666777000105');
+  });
 });

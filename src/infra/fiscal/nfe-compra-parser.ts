@@ -72,17 +72,34 @@ export type NFeCompraItemIcms = {
   readonly vBC: string | null;
   readonly pICMS: string | null;
   readonly vICMS: string | null;
+  /** Percentual de reducao da base (CST 20, 51, 70 e 90). */
+  readonly pRedBC: string | null;
+  /** FCP proprio: fica FORA do vICMS no XML. */
+  readonly vBCFCP: string | null;
+  readonly pFCP: string | null;
+  readonly vFCP: string | null;
   readonly vBCST: string | null;
   readonly pICMSST: string | null;
   readonly vICMSST: string | null;
+  /** FCP retido por ST: fica FORA do vICMSST no XML. */
+  readonly vBCFCPST: string | null;
+  readonly pFCPST: string | null;
+  readonly vFCPST: string | null;
   readonly pMVAST: string | null;
   readonly pRedBCST: string | null;
   readonly vBCSTRet: string | null;
   readonly pST: string | null;
   readonly vICMSSTRet: string | null;
   readonly vICMSSubstituto: string | null;
+  /** FCP retido anteriormente por ST (CST 60 / CSOSN 500): informativo. */
+  readonly vBCFCPSTRet: string | null;
+  readonly pFCPSTRet: string | null;
+  readonly vFCPSTRet: string | null;
   readonly vICMSDeson: string | null;
   readonly motDesICMS: string | null;
+  /** Credito do Simples Nacional (CSOSN 101, 201 e 900). */
+  readonly pCredSN: string | null;
+  readonly vCredICMSSN: string | null;
 };
 
 export type NFeCompraItemPisCofins = {
@@ -231,6 +248,8 @@ export type NFeCompraPagamento = {
   readonly vPag: string;
   readonly indPag?: string;
   readonly xPag?: string;
+  /** CNPJ da instituicao de pagamento (grupo card), quando vier no XML. */
+  readonly cnpjInstituicao?: string;
 };
 
 export type NFeCompra = {
@@ -239,6 +258,12 @@ export type NFeCompra = {
   readonly motivo: string;
   readonly protocolo: string;
   readonly dhRecbto: string;
+  /** Ambiente da nota (ide/tpAmb): 1 producao, 2 homologacao. */
+  readonly tpAmb: string | null;
+  /** Finalidade (ide/finNFe): 1 normal, 2 complementar, 3 ajuste, 4 devolucao. */
+  readonly finNFe: string | null;
+  /** Destino da operacao (ide/idDest): 1 interna, 2 interestadual, 3 exterior. */
+  readonly idDest: string | null;
   readonly tpNF: string;
   readonly modelo: string | null;
   readonly serie: string | null;
@@ -336,6 +361,9 @@ export function parseNFeCompra(xml: string): NFeCompra {
     motivo: xmlTag(protNFe, 'xMotivo') ?? '',
     protocolo: xmlTag(protNFe, 'nProt') ?? '',
     dhRecbto: xmlTag(protNFe, 'dhRecbto') ?? '',
+    tpAmb: xmlTag(ide, 'tpAmb'),
+    finNFe: xmlTag(ide, 'finNFe'),
+    idDest: xmlTag(ide, 'idDest'),
     tpNF: xmlTag(ide, 'tpNF') ?? '',
     modelo: xmlTag(ide, 'mod'),
     serie: xmlTag(ide, 'serie'),
@@ -539,17 +567,29 @@ function parseItem(det: string, numero: number): NFeCompraItem {
       vBC: xmlTag(icmsInner, 'vBC'),
       pICMS: xmlTag(icmsInner, 'pICMS'),
       vICMS: xmlTag(icmsInner, 'vICMS'),
+      pRedBC: xmlTag(icmsInner, 'pRedBC'),
+      vBCFCP: xmlTag(icmsInner, 'vBCFCP'),
+      pFCP: xmlTag(icmsInner, 'pFCP'),
+      vFCP: xmlTag(icmsInner, 'vFCP'),
       vBCST: xmlTag(icmsInner, 'vBCST'),
       pICMSST: xmlTag(icmsInner, 'pICMSST'),
       vICMSST: xmlTag(icmsInner, 'vICMSST'),
+      vBCFCPST: xmlTag(icmsInner, 'vBCFCPST'),
+      pFCPST: xmlTag(icmsInner, 'pFCPST'),
+      vFCPST: xmlTag(icmsInner, 'vFCPST'),
       pMVAST: xmlTag(icmsInner, 'pMVAST'),
       pRedBCST: xmlTag(icmsInner, 'pRedBCST'),
       vBCSTRet: xmlTag(icmsInner, 'vBCSTRet'),
       pST: xmlTag(icmsInner, 'pST'),
       vICMSSTRet: xmlTag(icmsInner, 'vICMSSTRet'),
       vICMSSubstituto: xmlTag(icmsInner, 'vICMSSubstituto'),
+      vBCFCPSTRet: xmlTag(icmsInner, 'vBCFCPSTRet'),
+      pFCPSTRet: xmlTag(icmsInner, 'pFCPSTRet'),
+      vFCPSTRet: xmlTag(icmsInner, 'vFCPSTRet'),
       vICMSDeson: xmlTag(icmsInner, 'vICMSDeson'),
-      motDesICMS: xmlTag(icmsInner, 'motDesICMS')
+      motDesICMS: xmlTag(icmsInner, 'motDesICMS'),
+      pCredSN: xmlTag(icmsInner, 'pCredSN'),
+      vCredICMSSN: xmlTag(icmsInner, 'vCredICMSSN')
     },
     pis: parsePisCofins(pisBlock, 'PIS'),
     cofins: parsePisCofins(cofinsBlock, 'COFINS'),
@@ -691,7 +731,8 @@ function parsePagamentos(pag: string): NFeCompraPagamento[] {
       tPag: xmlTag(d, 'tPag') ?? '',
       vPag: xmlTag(d, 'vPag') ?? '',
       indPag: xmlTag(d, 'indPag') ?? undefined,
-      xPag: xmlTag(d, 'xPag') ?? undefined
+      xPag: xmlTag(d, 'xPag') ?? undefined,
+      cnpjInstituicao: xmlTag(extractBlock(d, 'card'), 'CNPJ') ?? undefined
     });
   }
 
