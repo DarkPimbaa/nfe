@@ -14,6 +14,7 @@ import {
   participanteDaNota,
   validarNotaEmProducao
 } from './comum';
+import { conferirReducaoDasLinhas, reducaoDoItem } from './reducao';
 import { DocumentoEscriturado, ItemEscriturado } from './tipos';
 
 const ALIQUOTA_ZERO = '0,00';
@@ -193,18 +194,14 @@ function escriturarItem(
     });
     return null;
   }
-  if (decisao.tributacaoDoDeclarante === '20' || decisao.tributacaoDoDeclarante === '70') {
-    bloquear(
-      ctx,
-      nota,
-      'REDUCAO_DE_BASE_SEM_REGRA',
-      `Item ${item.numero} com CST ${decisao.tributacaoDoDeclarante}: o VL_RED_BC do C190 e ` +
-        'obrigatorio e maior que zero, mas a formula do valor nao foi decidida',
-      'C190',
-      'Guia Pratico 3.2.4, C190 campo 10 (p. 108): exige o valor, nao da a formula'
-    );
-    return null;
-  }
+  // VL_RED_BC pela tributacao do declarante e com os valores do XML, com ou sem
+  // credito (entrada sem credito: NAO CONFIRMADO em fonte). Nota do Simples traz
+  // CSOSN, que a regra nao cobre: o campo vai zerado.
+  const reducao =
+    icms.csosn === null
+      ? reducaoDoItem(nota, item, decisao.tributacaoDoDeclarante, ctx.pendencias)
+      : 0;
+  if (reducao === null) return null;
   if (decisao.avisar) {
     ctx.pendencias.avisar({
       codigo: 'CREDITO_NAO_APROVEITADO',
@@ -273,6 +270,7 @@ function escriturarItem(
     baseCentavos: credita ? icms.vBCCentavos : 0,
     aliquota,
     icmsCentavos: credita ? icms.vICMSCentavos + icms.vFCPCentavos : 0,
+    reducaoCentavos: reducao,
     decisao
   };
 }
@@ -318,6 +316,7 @@ export function escriturarEntrada(
       item.vDescCentavos;
     linha.baseCentavos += escriturado.baseCentavos;
     linha.icmsCentavos += escriturado.icmsCentavos;
+    linha.reducaoCentavos += escriturado.reducaoCentavos;
     if (credita) {
       linha.fcpCentavos += item.impostos.icms.vFCPCentavos;
       fcpCreditado += item.impostos.icms.vFCPCentavos;
@@ -337,6 +336,10 @@ export function escriturarEntrada(
       'C100',
       'Guia Pratico 3.2.4, C100 campo 16 (p. 68)'
     );
+  }
+
+  if (itens.length === nota.itens.length) {
+    conferirReducaoDasLinhas(nota, analitico.ordenadas(), ctx.pendencias);
   }
 
   let codigoParticipante: string | null = null;

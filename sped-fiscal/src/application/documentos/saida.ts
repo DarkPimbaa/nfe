@@ -12,10 +12,11 @@ import {
   participanteDaNota,
   validarNotaEmProducao
 } from './comum';
+import { conferirReducaoDasLinhas, reducaoDoItem } from './reducao';
 import { DocumentoEscriturado } from './tipos';
 
 /** Tributacoes (2 digitos) que o gerador sabe escriturar na saida. */
-const CST_DE_SAIDA_ACEITOS = ['00', '40', '41', '50', '51', '60', '90'];
+const CST_DE_SAIDA_ACEITOS = ['00', '20', '40', '41', '50', '51', '60', '90'];
 const CST_COM_ST = ['10', '30', '70'];
 
 /** C191 (Guia 3.2.4, p. 108-109): CST que admitem cada campo. */
@@ -159,16 +160,7 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida): boolean {
   for (const item of nota.itens) {
     const cst = item.impostos.icms.cst;
     if (cst === null || CST_COM_ST.includes(cst)) continue;
-    if (cst === '20') {
-      bloquear(
-        ctx,
-        nota,
-        'REDUCAO_DE_BASE_SEM_REGRA',
-        `Item ${item.numero} com CST 20: o VL_RED_BC do C190 e obrigatorio e maior que zero, ` +
-          'mas a formula do valor nao foi decidida',
-        'Guia Pratico 3.2.4, C190 campo 10 (p. 108): exige o valor, nao da a formula'
-      );
-    } else if (!CST_DE_SAIDA_ACEITOS.includes(cst)) {
+    if (!CST_DE_SAIDA_ACEITOS.includes(cst)) {
       bloquear(
         ctx,
         nota,
@@ -304,13 +296,19 @@ export function escriturarSaida(
         'Guia Pratico 3.2.4, C191 campo 04 (p. 109)'
       );
     }
+    const reducao = reducaoDoItem(nota, item, tributacao, ctx.pendencias);
+    if (reducao === null) continue;
     const linha = analitico.linha(`${icms.origem}${tributacao}`, item.cfop, aliquota);
     linha.valorOperacaoCentavos += valorDaOperacao(item);
     linha.baseCentavos += icms.vBCCentavos;
+    linha.reducaoCentavos += reducao;
     linha.icmsCentavos += icms.vICMSCentavos + icms.vFCPCentavos;
     linha.fcpCentavos += icms.vFCPCentavos;
     linha.fcpRetidoCentavos += icms.vFCPSTRetCentavos;
     fcp += icms.vFCPCentavos;
+  }
+  if (ctx.pendencias.bloqueantes.length === antes) {
+    conferirReducaoDasLinhas(nota, analitico.ordenadas(), ctx.pendencias);
   }
 
   if (ctx.pendencias.bloqueantes.length > antes) return null;

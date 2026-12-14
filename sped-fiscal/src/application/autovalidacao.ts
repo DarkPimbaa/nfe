@@ -141,6 +141,26 @@ function conferirDocumentos(docs: readonly Documento[], falhas: Pendencia[]): vo
         falha('C190 repetido para a mesma combinacao de CST, CFOP e aliquota', 'C190', chave)
       );
     }
+    for (const linha of doc.c190) {
+      const cst = campo(linha, 2);
+      const reducao = valor(linha, 10);
+      // Guia 3.2.4, C190 campo 10 (p. 108): maior que zero com CST x20/x70.
+      if (/(20|70)$/.test(cst) && reducao <= 0) {
+        falhas.push(falha(`C190 com CST ${cst} e VL_RED_BC zerado`, 'C190', chave));
+      }
+      // Sanidade da linha agregada: a parte reduzida mais a base tributada nao
+      // passa do valor da operacao (serve de conferencia, nunca de valor).
+      if (reducao > 0 && reducao + valor(linha, 6) > valor(linha, 5)) {
+        falhas.push(
+          falha(
+            `C190 com CST ${cst}: VL_RED_BC (${reducao}) + VL_BC_ICMS (${valor(linha, 6)}) ` +
+              `maior que o VL_OPR (${valor(linha, 5)}), em centavos`,
+            'C190',
+            chave
+          )
+        );
+      }
+    }
     for (const [doC100, doC190, nome] of pares) {
       const soma = doc.c190.reduce((total, linha) => total + valor(linha, doC190), 0);
       if (soma !== valor(doc.c100, doC100)) {

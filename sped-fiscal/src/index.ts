@@ -64,6 +64,8 @@ export type {
 } from './domain/matriz-credito';
 export { fecharApuracao, saldoDevedorAntesDasDeducoes } from './domain/apuracao-icms';
 export type { AjusteDaApuracao, ApuracaoFechada, DadosDaApuracao } from './domain/apuracao-icms';
+export { calcularReducaoDeBase, FONTE_DA_REDUCAO_DE_BASE } from './domain/reducao-base';
+export type { ComponentesDaBase, ReducaoDeBase } from './domain/reducao-base';
 export { calcularFecoep } from './domain/fecoep';
 export type { DadosDoFecoep, FecoepCalculado } from './domain/fecoep';
 

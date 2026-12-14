@@ -38,6 +38,8 @@ export type ItemEscriturado = {
   /** ALIQ_ICMS ja formatada. */
   readonly aliquota: string;
   readonly icmsCentavos: number;
+  /** Parcela do item no VL_RED_BC do C190 (o C170 nao tem esse campo). */
+  readonly reducaoCentavos: number;
   readonly decisao: DecisaoDeCredito;
 };
 

@@ -89,6 +89,13 @@ Cada `Pendencia` tem `codigo` estável (por exemplo `PERIODO_ANTERIOR_A_2027`,
   informados pelo ERP. O crédito de ICMS é decidido por `decidirCreditoDeIcms`, função pura e
   versionada (`VERSAO_MATRIZ_CREDITO`); o que fica fora da matriz bloqueia.
 - **ST retida e IPI na entrada** não geram crédito e somam ao valor do item e da mercadoria.
+- **Redução de base (CST 20, 70 e 90)**: o `VL_RED_BC` do C190 é, por item, a base cheia
+  (`vProd + vFrete + vSeg + vOutro − vDesc`, com o IPI só quando ele integra a base do ICMS) menos
+  o `vBC` do XML, somado item a item. A conta é conferida pelo `pRedBC` com tolerância de R$ 0,01
+  (`calcularReducaoDeBase`); item que não fecha recusa citando a nota e o item. Texto e validação
+  do campo: Guia Prático, C190, campo 10. A fórmula é decisão do dono (14/12/2026) e não consta do
+  Guia. **Não confirmado em fonte:** `pRedBCST` no CST 70, desoneração deduzida, `VL_RED_BC` em
+  CST 51 e 90, e entradas sem direito a crédito. CST 51 com `pRedBC` é recusado.
 - **Apuração**: débitos = soma dos C190 de saída; créditos = soma dos C190 de entrada. O adicional
   do FECOEP segue `calcularFecoep` (IN SEF/AL 6/2017, arts. 6º e 7º).
 - **E116**: código da obrigação, código de receita e vencimento só saem de tabela com fonte e

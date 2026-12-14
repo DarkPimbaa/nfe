@@ -110,6 +110,18 @@ describe('Bloco 9 e estrutura do arquivo', () => {
     );
     assert.ok(autovalidar(c100Errado).some((f) => /VL_ICMS dos C190/.test(f.mensagem)));
 
+    const semReducao = linhas.map((l) =>
+      l.reg === 'C190' && l.campos[0] === '000'
+        ? { ...l, campos: l.campos.map((c, i) => (i === 0 ? '020' : c)) }
+        : l
+    );
+    assert.ok(autovalidar(semReducao).some((f) => /VL_RED_BC zerado/.test(f.mensagem)));
+
+    const reducaoDemais = linhas.map((l) =>
+      l.reg === 'C190' ? { ...l, campos: l.campos.map((c, i) => (i === 8 ? '0,01' : c)) } : l
+    );
+    assert.ok(autovalidar(reducaoDemais).some((f) => /maior que o VL_OPR/.test(f.mensagem)));
+
     const campoAMais = linhas.map((l) =>
       l.reg === 'C190' ? { ...l, campos: [...l.campos, ''] } : l
     );

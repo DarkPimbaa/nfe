@@ -19,7 +19,7 @@ import { FORNECEDOR_AL, FORNECEDOR_PE } from '../helpers/xml';
 const FIXTURE = join(__dirname, '..', 'fixtures', 'efd-icms-ipi-exemplo.txt');
 
 /**
- * Mes de janeiro/2027 de uma loja ficticia de AL: tres compras, quatro cupons (um cancelado),
+ * Mes de janeiro/2027 de uma loja ficticia de AL: tres compras, cinco cupons (um cancelado),
  * uma NF-e, cartao e Pix, inventario de 31/12 e saldo devedor com adicional do FECOEP.
  * Todos os nomes, documentos e valores sao inventados.
  */
@@ -79,6 +79,21 @@ function mesDeExemplo(): EntradaEfdProps {
         pagamentos: [{ tPag: '04' }],
         data: '2027-01-25'
       }),
+      // Base reduzida em 10% (CST 20): 100,00, base 90,00, ICMS 17,10, FCP 0,90.
+      cupom(
+        5,
+        [
+          {
+            ...TRIBUTADO,
+            cst: '20',
+            pRedBC: '10.00',
+            vBC: 9000,
+            vICMS: 1710,
+            vFCP: 90
+          }
+        ],
+        { pagamentos: [{ tPag: '01' }], data: '2027-01-28' }
+      ),
       venda(10, [TRIBUTADO, ISENTO], { modFrete: '0', dataSaida: '2027-01-13' })
     ],
     recebimentosEletronicos: [
@@ -191,10 +206,10 @@ describe('arquivo completo de exemplo (dados ficticios)', () => {
       B001: 1,
       B990: 1,
       C001: 1,
-      C100: 8,
+      C100: 9,
       C170: 4,
-      C190: 11,
-      C191: 6,
+      C190: 12,
+      C191: 7,
       C990: 1,
       D001: 1,
       D990: 1,
@@ -221,25 +236,32 @@ describe('arquivo completo de exemplo (dados ficticios)', () => {
       '9990': 1,
       '9999': 1
     });
-    assert.equal(resultado.resumo.totalLinhas, 120);
+    assert.equal(resultado.resumo.totalLinhas, 123);
   });
 
   it('fecha a apuracao: debitos das saidas, creditos das entradas e o adicional do FECOEP', () => {
-    // debitos: cupom 1 (40,00) + cupom 4 (1.000,00) + NF-e 10 (20,00); o cancelado nao entra
+    // debitos: cupom 1 (40,00) + cupom 4 (1.000,00) + cupom 5 (18,00) + NF-e 10 (20,00);
+    //          o cancelado nao entra
     // creditos: compra 1001 (200,00) + item 2102 da compra 2001 (60,00)
-    // saldo devedor: 1.060,00 - 260,00 - 50,00 = 750,00
-    // FECOEP: FCP das saidas 53,00 - FCP creditado 10,00 = 43,00
+    // saldo devedor: 1.078,00 - 260,00 - 50,00 = 768,00
+    // FECOEP: FCP das saidas 53,90 - FCP creditado 10,00 = 43,90
     assert.deepEqual(textoDe(resultado, 'E110'), [
-      '|E110|1060,00|0,00|0,00|0,00|260,00|0,00|0,00|0,00|50,00|750,00|43,00|707,00|0,00|43,00|'
+      '|E110|1078,00|0,00|0,00|0,00|260,00|0,00|0,00|0,00|50,00|768,00|43,90|724,10|0,00|43,90|'
     ]);
     assert.deepEqual(textoDe(resultado, 'E111'), [
-      '|E111|AL040001||43,00|0|',
-      '|E111|AL050001||43,00|0|'
+      '|E111|AL040001||43,90|0|',
+      '|E111|AL050001||43,90|0|'
     ]);
     assert.deepEqual(textoDe(resultado, 'E116'), [
-      '|E116|000|707,00|10022027|TESTE-ICMS|||||012027|',
-      '|E116|006|43,00|10022027|5005-9|||||012027|'
+      '|E116|000|724,10|10022027|TESTE-ICMS|||||012027|',
+      '|E116|006|43,90|10022027|5005-9|||||012027|'
     ]);
+    // A venda com base reduzida leva o valor nao tributado no VL_RED_BC.
+    assert.ok(
+      textoDe(resultado, 'C190').includes(
+        '|C190|020|5102|20,00|100,00|90,00|18,00|0,00|0,00|10,00|0,00||'
+      )
+    );
     assert.equal(resultado.resumo.versaoLeiaute, '021');
     assert.equal(resultado.resumo.versaoMatrizCredito, '2026.12.14-1');
   });

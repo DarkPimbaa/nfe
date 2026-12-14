@@ -15,7 +15,7 @@ import {
   venda
 } from '../helpers/cenarios';
 import { codigos, entradaBase, ficha, gerar, linhasDe } from '../helpers/entrada';
-import { CLIENTE, FORNECEDOR_AL, FORNECEDOR_PE, chaveDe } from '../helpers/xml';
+import { CLIENTE, FORNECEDOR_AL, FORNECEDOR_PE, ItemDeTeste, chaveDe } from '../helpers/xml';
 
 const VAZIOS = (quantidade: number): string[] => new Array<string>(quantidade).fill('');
 const P1 = ficha('P1', { fatoresConversao: [{ unidade: 'CX', fator: '12' }] });
@@ -448,27 +448,6 @@ describe('C100 + C170 + C190 de entrada de terceiros', () => {
     assert.deepEqual(codigos(r), ['FATOR_DE_CONVERSAO_AUSENTE']);
   });
 
-  it('CST 20 bloqueia enquanto o VL_RED_BC nao tem formula decidida', () => {
-    const r = gerar(
-      entradaBase({
-        entradas: [
-          compra(1009, [
-            {
-              ...COMPRA_TRIBUTADA,
-              cst: '20',
-              pRedBC: '10.00',
-              codigoItem: 'P1',
-              cfopEntrada: '1102'
-            }
-          ])
-        ],
-        itens: [P1],
-        saidas: [cupom(19, [{ ...TRIBUTADO, cst: '20', pRedBC: '10.00' }])]
-      })
-    );
-    assert.deepEqual(codigos(r), ['REDUCAO_DE_BASE_SEM_REGRA', 'REDUCAO_DE_BASE_SEM_REGRA']);
-  });
-
   it('a tabela padrao da lib tambem escritura entradas (sem valor a recolher)', () => {
     const r = gerarEfdIcmsIpi(
       entradaBase({
@@ -478,5 +457,270 @@ describe('C100 + C170 + C190 de entrada de terceiros', () => {
     );
     assert.notEqual(r.arquivo, null);
     assert.equal(r.resumo.apuracao?.saldoCredorATransportarCentavos, 20000);
+  });
+});
+
+/** Venda com base reduzida em 10%: R$ 100,00, base 90,00, ICMS 17,10, FCP 0,90. */
+const REDUZIDO: ItemDeTeste = {
+  cfop: '5102',
+  vProd: 10000,
+  cst: '20',
+  pRedBC: '10.00',
+  vBC: 9000,
+  pICMS: '19.00',
+  vICMS: 1710,
+  pFCP: '1.00',
+  vFCP: 90
+};
+/** Compra com base reduzida em 20%: R$ 1.000,00, base 800,00, ICMS 96,00, IPI 50,00. */
+const COMPRA_REDUZIDA: ItemDeTeste = {
+  cfop: '6102',
+  vProd: 100000,
+  cst: '20',
+  pRedBC: '20.00',
+  vBC: 80000,
+  pICMS: '12.00',
+  vICMS: 9600,
+  vIPI: 5000
+};
+
+describe('VL_RED_BC do C190 (CST 20, 70 e 90)', () => {
+  it('saida com CST 20: escritura, com a reducao e a base do XML', () => {
+    const r = gerar(entradaBase({ saidas: [cupom(20, [REDUZIDO])] }));
+    assert.deepEqual(r.bloqueantes, []);
+    assert.deepEqual(linhasDe(r).find((l) => l.reg === 'C190')?.campos, [
+      '020',
+      '5102',
+      '20,00',
+      '100,00',
+      '90,00',
+      '18,00',
+      '0,00',
+      '0,00',
+      '10,00',
+      '0,00',
+      ''
+    ]);
+    assert.deepEqual(linhasDe(r).find((l) => l.reg === 'C191')?.campos, ['0,90', '', '']);
+  });
+
+  it('soma item a item: dois itens de 10,01 a 33,33% dao 6,68, nao 6,67', () => {
+    const item = { ...REDUZIDO, vProd: 1001, pRedBC: '33.33', vBC: 667, vICMS: 127, vFCP: 7 };
+    const r = gerar(entradaBase({ saidas: [cupom(21, [item, item])] }));
+    const c190 = linhasDe(r).find((l) => l.reg === 'C190');
+    assert.deepEqual(c190?.campos.slice(3, 9), ['20,02', '13,34', '2,68', '0,00', '0,00', '6,68']);
+  });
+
+  it('saida com frete e desconto: a base cheia usa os componentes do item', () => {
+    // 200,00 + 20,00 - 10,00 = 210,00; x (1 - 41,67%) = 122,493
+    const item = {
+      ...REDUZIDO,
+      vProd: 20000,
+      vFrete: 2000,
+      vDesc: 1000,
+      pRedBC: '41.67',
+      vBC: 12249,
+      vICMS: 2327,
+      pFCP: undefined,
+      vFCP: undefined
+    };
+    const r = gerar(entradaBase({ saidas: [venda(22, [item, ISENTO])] }));
+    assert.deepEqual(r.bloqueantes, []);
+    const c190 = linhasDe(r).find((l) => l.reg === 'C190' && l.campos[0] === '020');
+    assert.deepEqual(c190?.campos.slice(2, 9), [
+      '19,00',
+      '210,00',
+      '122,49',
+      '23,27',
+      '0,00',
+      '0,00',
+      '87,51'
+    ]);
+    // A linha isenta do mesmo documento nao recebe reducao.
+    const isenta = linhasDe(r).find((l) => l.reg === 'C190' && l.campos[0] === '040');
+    assert.equal(isenta?.campos[8], '0,00');
+  });
+
+  it('CST 90: com pRedBC usa a mesma formula; sem pRedBC vai zerado', () => {
+    const com = { ...REDUZIDO, cst: '90', pRedBC: '50.00', vBC: 5000, vICMS: 950, vFCP: 50 };
+    const sem = { ...ISENTO, cst: '90', cfop: '5949' };
+    const r = gerar(entradaBase({ saidas: [cupom(23, [com, sem])] }));
+    assert.deepEqual(r.bloqueantes, []);
+    const reducoes = linhasDe(r)
+      .filter((l) => l.reg === 'C190')
+      .map((l) => `${l.campos[1]}=${l.campos[8]}`);
+    assert.deepEqual(reducoes, ['5102=50,00', '5949=0,00']);
+  });
+
+  it('entrada com CST 20 e credito: IPI fora da base do ICMS', () => {
+    const r = gerar(
+      entradaBase({
+        entradas: [
+          compra(
+            3001,
+            [{ ...COMPRA_REDUZIDA, codigoItem: 'P2', cfopEntrada: '2102' }],
+            FORNECEDOR_PE
+          )
+        ],
+        itens: [ficha('P2')]
+      })
+    );
+    assert.deepEqual(r.bloqueantes, []);
+    const linhas = linhasDe(r);
+    assert.deepEqual(linhas.find((l) => l.reg === 'C170')?.campos.slice(5, 14), [
+      '1050,00',
+      '0,00',
+      '0',
+      '020',
+      '2102',
+      '',
+      '800,00',
+      '12,00',
+      '96,00'
+    ]);
+    assert.deepEqual(linhas.find((l) => l.reg === 'C190')?.campos, [
+      '020',
+      '2102',
+      '12,00',
+      '1050,00',
+      '800,00',
+      '96,00',
+      '0,00',
+      '0,00',
+      '200,00',
+      '0,00',
+      ''
+    ]);
+    assert.equal(r.resumo.apuracao?.totalCreditosCentavos, 9600);
+  });
+
+  it('entrada com CST 20 e IPI dentro da base: so fecha com o IPI', () => {
+    const item = { ...COMPRA_REDUZIDA, vBC: 84000, vICMS: 10080 };
+    const r = gerar(
+      entradaBase({
+        entradas: [
+          compra(3002, [{ ...item, codigoItem: 'P2', cfopEntrada: '2102' }], FORNECEDOR_PE)
+        ],
+        itens: [ficha('P2')]
+      })
+    );
+    assert.deepEqual(r.bloqueantes, []);
+    const c190 = linhasDe(r).find((l) => l.reg === 'C190');
+    assert.deepEqual(c190?.campos.slice(3, 9), [
+      '1050,00',
+      '840,00',
+      '100,80',
+      '0,00',
+      '0,00',
+      '210,00'
+    ]);
+  });
+
+  it('entrada com CST 20 sem credito (bonificacao): mesma formula, base e imposto zerados', () => {
+    const item = { ...COMPRA_REDUZIDA, cfop: '5910', vIPI: undefined };
+    const r = gerar(
+      entradaBase({
+        entradas: [compra(3003, [{ ...item, codigoItem: 'P2', cfopEntrada: '1910' }])],
+        itens: [ficha('P2')]
+      })
+    );
+    assert.deepEqual(r.bloqueantes, []);
+    assert.deepEqual(linhasDe(r).find((l) => l.reg === 'C190')?.campos, [
+      '020',
+      '1910',
+      '0,00',
+      '1000,00',
+      '0,00',
+      '0,00',
+      '0,00',
+      '0,00',
+      '200,00',
+      '0,00',
+      ''
+    ]);
+  });
+
+  it('entrada com CST 70 do fornecedor: vira 060 do declarante, sem reducao no C190', () => {
+    const item = {
+      cfop: '6403',
+      vProd: 20000,
+      cst: '70',
+      pRedBC: '10.00',
+      vBC: 18000,
+      pICMS: '12.00',
+      vICMS: 2160,
+      vBCST: 30000,
+      vICMSST: 3000
+    };
+    const r = gerar(
+      entradaBase({
+        entradas: [
+          compra(3004, [{ ...item, codigoItem: 'P4', cfopEntrada: '2403' }], FORNECEDOR_PE)
+        ],
+        itens: [ficha('P4')]
+      })
+    );
+    assert.deepEqual(r.bloqueantes, []);
+    assert.deepEqual(linhasDe(r).find((l) => l.reg === 'C190')?.campos, [
+      '060',
+      '2403',
+      '0,00',
+      '230,00',
+      '0,00',
+      '0,00',
+      '0,00',
+      '0,00',
+      '0,00',
+      '0,00',
+      ''
+    ]);
+  });
+
+  it('item que nao fecha recusa citando a nota e o item, na saida e na entrada', () => {
+    const saida = gerar(
+      entradaBase({
+        saidas: [cupom(30, [ISENTO, { ...REDUZIDO, vBC: 8000, vICMS: 1520, vFCP: 80 }])]
+      })
+    );
+    assert.equal(saida.arquivo, null);
+    assert.deepEqual(codigos(saida), ['REDUCAO_DE_BASE_NAO_FECHA']);
+    assert.match(
+      saida.bloqueantes[0].mensagem,
+      /^A nota 30, item 2 não fecha base reduzida × % de redução; confira com o contador/
+    );
+    assert.equal(saida.bloqueantes[0].referencia, chaveDoCupom(30));
+    assert.match(saida.bloqueantes[0].fonte ?? '', /C190 campo 10/);
+
+    const entrada = gerar(
+      entradaBase({
+        entradas: [
+          compra(
+            3005,
+            [
+              { ...COMPRA_REDUZIDA, vBC: 70000, vICMS: 8400, codigoItem: 'P2', cfopEntrada: '2102' }
+            ],
+            FORNECEDOR_PE
+          )
+        ],
+        itens: [ficha('P2')]
+      })
+    );
+    assert.equal(entrada.arquivo, null);
+    assert.deepEqual(codigos(entrada), ['REDUCAO_DE_BASE_NAO_FECHA']);
+    assert.match(entrada.bloqueantes[0].mensagem, /^A nota 3005, item 1 não fecha/);
+    assert.match(entrada.bloqueantes[0].mensagem, /ou 105000 com o IPI/);
+  });
+
+  it('CST 20 com pRedBC zerado recusa: o Guia exige VL_RED_BC maior que zero', () => {
+    const item = { ...REDUZIDO, pRedBC: '0.00', vBC: 10000, vICMS: 1900, vFCP: 100 };
+    const r = gerar(entradaBase({ saidas: [cupom(31, [item])] }));
+    assert.deepEqual(codigos(r), ['REDUCAO_DE_BASE_ZERADA']);
+    assert.match(r.bloqueantes[0].mensagem, /^A nota 31 tem CST 020 no CFOP 5102/);
+  });
+
+  it('CST 51 com pRedBC continua sem regra e recusa', () => {
+    const item = { ...ISENTO, cst: '51', pRedBC: '10.00' };
+    const r = gerar(entradaBase({ saidas: [cupom(32, [item])] }));
+    assert.deepEqual(codigos(r), ['REDUCAO_DE_BASE_SEM_REGRA']);
   });
 });
