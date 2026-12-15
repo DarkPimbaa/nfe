@@ -13,6 +13,9 @@ export type DanfeEmitente = {
   readonly uf: string;
   readonly cep: string;
   readonly fone?: string;
+  readonly complemento?: string;
+  /** Codigo do regime tributario (tag CRT): 1 a 4. */
+  readonly crt?: string;
 };
 
 export type DanfeDestinatario = {
@@ -25,6 +28,28 @@ export type DanfeDestinatario = {
   readonly uf: string;
   readonly cep: string;
   readonly fone?: string;
+  readonly complemento?: string;
+};
+
+/**
+ * IBS/CBS do item. As aliquotas ja sao as que o DANFE imprime: a efetiva
+ * (pAliqEfet) quando o XML traz gRed, senao a vigente (NT 2026.010, 4.3).
+ */
+export type DanfeIbsCbsItem = {
+  readonly classificacao?: string;
+  readonly baseCalculo?: string;
+  readonly aliqIbsUf?: string;
+  readonly valorIbsUf?: string;
+  readonly aliqIbsMun?: string;
+  readonly valorIbsMun?: string;
+  readonly aliqCbs?: string;
+  readonly valorCbs?: string;
+};
+
+export type DanfeImpostoSeletivoItem = {
+  readonly baseCalculo?: string;
+  readonly aliquota?: string;
+  readonly valor?: string;
 };
 
 export type DanfeProduto = {
@@ -43,6 +68,29 @@ export type DanfeProduto = {
   readonly valorIpi: string;
   readonly aliqIcms: string;
   readonly aliqIpi: string;
+  readonly bcIpi?: string;
+  /** Origem + CST (3 digitos) ou origem + CSOSN (4), pelo que esta no XML. */
+  readonly situacaoTributaria?: { readonly rotulo: 'CST' | 'CSOSN'; readonly codigo: string };
+  readonly informacoesAdicionais?: string;
+  readonly ibsCbs?: DanfeIbsCbsItem;
+  readonly impostoSeletivo?: DanfeImpostoSeletivoItem;
+};
+
+/** Totais da Reforma. Campo ausente no XML fica indefinido, nunca zero. */
+export type DanfeTotaisIbsCbs = {
+  readonly valorCbs?: string;
+  readonly valorIbsUf?: string;
+  readonly valorIbsMun?: string;
+  readonly valorIbsMono?: string;
+  readonly valorCbsMono?: string;
+  readonly valorIbsMonoReten?: string;
+  readonly valorCbsMonoReten?: string;
+};
+
+export type DanfeIssqn = {
+  readonly valorServicos?: string;
+  readonly baseCalculo?: string;
+  readonly valor?: string;
 };
 
 export type DanfeTotais = {
@@ -58,6 +106,27 @@ export type DanfeTotais = {
   readonly outrasDespesas: string;
   readonly valorIpi: string;
   readonly valorNfe: string;
+  // Condicionais da NT 2026.010 (4.4): indefinidos quando nao estao no XML.
+  readonly valorFcp?: string;
+  readonly valorFcpSt?: string;
+  readonly valorDifalDestino?: string;
+  readonly valorFcpDestino?: string;
+  readonly bcIcmsMono?: string;
+  readonly valorIcmsMono?: string;
+  readonly bcIcmsMonoReten?: string;
+  readonly valorIcmsMonoReten?: string;
+  readonly ibsCbs?: DanfeTotaisIbsCbs;
+  readonly valorIs?: string;
+  readonly issqn?: DanfeIssqn;
+};
+
+export type DanfeVolume = {
+  readonly quantidade?: string;
+  readonly especie?: string;
+  readonly marca?: string;
+  readonly numeracao?: string;
+  readonly pesoLiquido?: string;
+  readonly pesoBruto?: string;
 };
 
 export type DanfeTransporte = {
@@ -78,6 +147,8 @@ export type DanfeTransporte = {
   readonly numeracao?: string;
   readonly pesoLiquido?: string;
   readonly pesoBruto?: string;
+  /** Todos os volumes do XML (os campos soltos acima sao os do primeiro). */
+  readonly volumes?: readonly DanfeVolume[];
 };
 
 export type DanfeFatura = {
@@ -108,6 +179,8 @@ export type DanfeData = {
   readonly dataEmissao: string;
   readonly dataSaida?: string;
   readonly tipoOperacao: string;
+  /** tpAmb do XML: '1' producao, '2' homologacao. */
+  readonly ambiente?: string;
   readonly emitente: DanfeEmitente;
   readonly destinatario: DanfeDestinatario;
   readonly produtos: readonly DanfeProduto[];
@@ -131,12 +204,13 @@ const MODALIDADE_FRETE: Record<string, string> = {
   '9': '9-Sem Frete'
 };
 
+// Informe Tecnico 2024.002 (v1.11).
 const FORMA_PAGAMENTO: Record<string, string> = {
   '01': 'Dinheiro',
   '02': 'Cheque',
   '03': 'Cartao de Credito',
   '04': 'Cartao de Debito',
-  '05': 'Credito Loja',
+  '05': 'Cartao da Loja / Crediario',
   '10': 'Vale Alimentacao',
   '11': 'Vale Refeicao',
   '12': 'Vale Presente',
@@ -148,6 +222,10 @@ const FORMA_PAGAMENTO: Record<string, string> = {
   '18': 'Transferencia',
   '19': 'Fidelidade/Cashback',
   '20': 'PIX',
+  '21': 'Credito em Loja',
+  '22': 'Pagamento Eletronico nao Informado',
+  '23': 'PIX Automatico',
+  '24': 'TEF Book Transfer',
   '90': 'Sem Pagamento',
   '99': 'Outros'
 };
@@ -167,6 +245,9 @@ export function parseNFeXml(xml: string, opts?: ParseEspelhoOpcoes): DanfeData {
   const emit = extractBlock(xml, 'emit');
   const dest = extractBlock(xml, 'dest');
   const total = extractBlock(xml, 'total');
+  const icmsTot = extractBlock(total, 'ICMSTot');
+  const issqnTot = extractBlock(total, 'ISSQNtot');
+  const isTot = extractBlock(total, 'ISTot');
   const transp = extractBlock(xml, 'transp');
   const cobr = extractBlock(xml, 'cobr');
   const pag = extractBlock(xml, 'pag');
@@ -192,13 +273,16 @@ export function parseNFeXml(xml: string, opts?: ParseEspelhoOpcoes): DanfeData {
     dataEmissao: formatDate(xmlTag(ide, 'dhEmi') ?? ''),
     dataSaida: xmlTag(ide, 'dhSaiEnt') ? formatDate(xmlTag(ide, 'dhSaiEnt')!) : undefined,
     tipoOperacao: xmlTag(ide, 'tpNF') === '0' ? 'ENTRADA' : 'SAIDA',
+    ambiente: xmlTag(ide, 'tpAmb') ?? undefined,
     emitente: {
       nome: xmlTag(emit, 'xNome') ?? '',
       fantasia: xmlTag(emit, 'xFant') ?? undefined,
       cnpj: xmlTag(emit, 'CNPJ') ?? '',
       ie: xmlTag(emit, 'IE') ?? '',
       im: xmlTag(emit, 'IM') ?? undefined,
-      ieSt: undefined,
+      ieSt: xmlTag(emit, 'IEST') ?? undefined,
+      crt: xmlTag(emit, 'CRT') ?? undefined,
+      complemento: xmlTag(emitEnder, 'xCpl') ?? undefined,
       endereco: `${xmlTag(emitEnder, 'xLgr') ?? ''}, ${xmlTag(emitEnder, 'nro') ?? ''}`,
       bairro: xmlTag(emitEnder, 'xBairro') ?? '',
       cidade: xmlTag(emitEnder, 'xMun') ?? '',
@@ -210,6 +294,7 @@ export function parseNFeXml(xml: string, opts?: ParseEspelhoOpcoes): DanfeData {
       nome: xmlTag(dest, 'xNome') ?? '',
       cnpjCpf: xmlTag(dest, 'CNPJ') ?? xmlTag(dest, 'CPF') ?? '',
       ie: xmlTag(dest, 'IE') ?? undefined,
+      complemento: xmlTag(destEnder, 'xCpl') ?? undefined,
       endereco: `${xmlTag(destEnder, 'xLgr') ?? ''}, ${xmlTag(destEnder, 'nro') ?? ''}`,
       bairro: xmlTag(destEnder, 'xBairro') ?? '',
       cidade: xmlTag(destEnder, 'xMun') ?? '',
@@ -219,18 +304,35 @@ export function parseNFeXml(xml: string, opts?: ParseEspelhoOpcoes): DanfeData {
     },
     produtos: parseProdutos(xml),
     totais: {
-      bcIcms: xmlTag(total, 'vBC') ?? '0.00',
-      valorIcms: xmlTag(total, 'vICMS') ?? '0.00',
-      bcIcmsSt: xmlTag(total, 'vBCST') ?? '0.00',
-      valorIcmsSt: xmlTag(total, 'vST') ?? '0.00',
-      valorImportacao: xmlTag(total, 'vII') ?? '0.00',
-      valorProdutos: xmlTag(total, 'vProd') ?? '0.00',
-      valorFrete: xmlTag(total, 'vFrete') ?? '0.00',
-      valorSeguro: xmlTag(total, 'vSeg') ?? '0.00',
-      desconto: xmlTag(total, 'vDesc') ?? '0.00',
-      outrasDespesas: xmlTag(total, 'vOutro') ?? '0.00',
-      valorIpi: xmlTag(total, 'vIPI') ?? '0.00',
-      valorNfe: xmlTag(total, 'vNF') ?? '0.00'
+      bcIcms: xmlTag(icmsTot, 'vBC') ?? '0.00',
+      valorIcms: xmlTag(icmsTot, 'vICMS') ?? '0.00',
+      bcIcmsSt: xmlTag(icmsTot, 'vBCST') ?? '0.00',
+      valorIcmsSt: xmlTag(icmsTot, 'vST') ?? '0.00',
+      valorImportacao: xmlTag(icmsTot, 'vII') ?? '0.00',
+      valorProdutos: xmlTag(icmsTot, 'vProd') ?? '0.00',
+      valorFrete: xmlTag(icmsTot, 'vFrete') ?? '0.00',
+      valorSeguro: xmlTag(icmsTot, 'vSeg') ?? '0.00',
+      desconto: xmlTag(icmsTot, 'vDesc') ?? '0.00',
+      outrasDespesas: xmlTag(icmsTot, 'vOutro') ?? '0.00',
+      valorIpi: xmlTag(icmsTot, 'vIPI') ?? '0.00',
+      valorNfe: xmlTag(icmsTot, 'vNF') ?? '0.00',
+      valorFcp: opcional(icmsTot, 'vFCP'),
+      valorFcpSt: opcional(icmsTot, 'vFCPST'),
+      valorDifalDestino: opcional(icmsTot, 'vICMSUFDest'),
+      valorFcpDestino: opcional(icmsTot, 'vFCPUFDest'),
+      bcIcmsMono: opcional(icmsTot, 'qBCMono'),
+      valorIcmsMono: opcional(icmsTot, 'vICMSMono'),
+      bcIcmsMonoReten: opcional(icmsTot, 'qBCMonoReten'),
+      valorIcmsMonoReten: opcional(icmsTot, 'vICMSMonoReten'),
+      ibsCbs: parseTotaisIbsCbs(extractBlock(total, 'IBSCBSTot')),
+      valorIs: opcional(isTot, 'vIS'),
+      issqn: issqnTot
+        ? {
+            valorServicos: opcional(issqnTot, 'vServ'),
+            baseCalculo: opcional(issqnTot, 'vBC'),
+            valor: opcional(issqnTot, 'vISS')
+          }
+        : undefined
     },
     transporte: {
       modalidade: modalidadeFrete,
@@ -249,7 +351,8 @@ export function parseNFeXml(xml: string, opts?: ParseEspelhoOpcoes): DanfeData {
       marca: xmlTag(vol, 'marca') ?? undefined,
       numeracao: xmlTag(vol, 'nVol') ?? undefined,
       pesoLiquido: xmlTag(vol, 'pesoL') ?? undefined,
-      pesoBruto: xmlTag(vol, 'pesoB') ?? undefined
+      pesoBruto: xmlTag(vol, 'pesoB') ?? undefined,
+      volumes: parseVolumes(transp)
     },
     fatura: parseFatura(cobr),
     duplicatas: parseDuplicatas(cobr),
@@ -259,6 +362,17 @@ export function parseNFeXml(xml: string, opts?: ParseEspelhoOpcoes): DanfeData {
     informacoesComplementares: xmlTag(infAdic, 'infCpl') ?? undefined,
     informacoesFisco: xmlTag(infAdic, 'infAdFisco') ?? undefined
   };
+}
+
+function parseVolumes(transp: string): DanfeVolume[] {
+  return [...transp.matchAll(/<vol>([\s\S]*?)<\/vol>/g)].map(([, vol]) => ({
+    quantidade: opcional(vol, 'qVol'),
+    especie: opcional(vol, 'esp'),
+    marca: opcional(vol, 'marca'),
+    numeracao: opcional(vol, 'nVol'),
+    pesoLiquido: opcional(vol, 'pesoL'),
+    pesoBruto: opcional(vol, 'pesoB')
+  }));
 }
 
 function parseProdutos(xml: string): DanfeProduto[] {
@@ -279,6 +393,15 @@ function parseProdutos(xml: string): DanfeProduto[] {
     const csosn = xmlTag(icmsInner, 'CSOSN');
     const origemCsosn = csosn ? `${origem}/${csosn}` : cst ? `${origem}/${cst}` : origem;
 
+    // Sem `orig` no XML (o MEI pode omitir) sai so o codigo: nada e inventado.
+    const codigo = csosn ?? cst;
+    const situacaoTributaria = codigo
+      ? ({
+          rotulo: csosn ? 'CSOSN' : 'CST',
+          codigo: (xmlTag(icmsInner, 'orig') ?? '') + codigo
+        } as const)
+      : undefined;
+
     const ipiInner = ipiBlock.match(/<IPITrib>([\s\S]*?)<\/IPITrib>/)?.[1] ?? '';
 
     produtos.push({
@@ -296,11 +419,63 @@ function parseProdutos(xml: string): DanfeProduto[] {
       valorIcms: xmlTag(icmsInner, 'vICMS') ?? '0.00',
       valorIpi: xmlTag(ipiInner, 'vIPI') ?? '0.00',
       aliqIcms: xmlTag(icmsInner, 'pICMS') ?? '0.00',
-      aliqIpi: xmlTag(ipiInner, 'pIPI') ?? '0.00'
+      aliqIpi: xmlTag(ipiInner, 'pIPI') ?? '0.00',
+      bcIpi: opcional(ipiInner, 'vBC'),
+      situacaoTributaria,
+      informacoesAdicionais: opcional(det, 'infAdProd'),
+      ibsCbs: parseIbsCbsItem(extractBlock(det, 'IBSCBS')),
+      impostoSeletivo: parseIsItem(extractBlock(det, 'IS'))
     });
   }
 
   return produtos;
+}
+
+function parseIbsCbsItem(bloco: string): DanfeIbsCbsItem | undefined {
+  if (!bloco) return undefined;
+  const grupo = extractBlock(bloco, 'gIBSCBS');
+  const uf = extractBlock(grupo, 'gIBSUF');
+  const mun = extractBlock(grupo, 'gIBSMun');
+  const cbs = extractBlock(grupo, 'gCBS');
+
+  return {
+    classificacao: opcional(bloco, 'cClassTrib'),
+    baseCalculo: opcional(grupo, 'vBC'),
+    aliqIbsUf: aliquotaImpressa(uf, 'pIBSUF'),
+    valorIbsUf: opcional(uf, 'vIBSUF'),
+    aliqIbsMun: aliquotaImpressa(mun, 'pIBSMun'),
+    valorIbsMun: opcional(mun, 'vIBSMun'),
+    aliqCbs: aliquotaImpressa(cbs, 'pCBS'),
+    valorCbs: opcional(cbs, 'vCBS')
+  };
+}
+
+/** NT 2026.010, 4.3: com gRed (reducao ou compra governamental) vale a efetiva. */
+function aliquotaImpressa(ente: string, tagVigente: string): string | undefined {
+  return opcional(extractBlock(ente, 'gRed'), 'pAliqEfet') ?? opcional(ente, tagVigente);
+}
+
+function parseIsItem(bloco: string): DanfeImpostoSeletivoItem | undefined {
+  if (!bloco) return undefined;
+  return {
+    baseCalculo: opcional(bloco, 'vBCIS'),
+    aliquota: opcional(bloco, 'pIS'),
+    valor: opcional(bloco, 'vIS')
+  };
+}
+
+function parseTotaisIbsCbs(bloco: string): DanfeTotaisIbsCbs | undefined {
+  if (!bloco) return undefined;
+  const mono = extractBlock(bloco, 'gMono');
+  return {
+    valorCbs: opcional(extractBlock(bloco, 'gCBS'), 'vCBS'),
+    valorIbsUf: opcional(extractBlock(bloco, 'gIBSUF'), 'vIBSUF'),
+    valorIbsMun: opcional(extractBlock(bloco, 'gIBSMun'), 'vIBSMun'),
+    valorIbsMono: opcional(mono, 'vIBSMono'),
+    valorCbsMono: opcional(mono, 'vCBSMono'),
+    valorIbsMonoReten: opcional(mono, 'vIBSMonoReten'),
+    valorCbsMonoReten: opcional(mono, 'vCBSMonoReten')
+  };
 }
 
 function parseFatura(cobr: string): DanfeFatura | undefined {
@@ -310,9 +485,9 @@ function parseFatura(cobr: string): DanfeFatura | undefined {
 
   return {
     numero: xmlTag(fat, 'nFat') ?? '',
-    valorOriginal: xmlTag(fat, 'vOrig') ?? '0.00',
-    valorDesconto: xmlTag(fat, 'vDesc') ?? '0.00',
-    valorLiquido: xmlTag(fat, 'vLiq') ?? '0.00'
+    valorOriginal: xmlTag(fat, 'vOrig') ?? '',
+    valorDesconto: xmlTag(fat, 'vDesc') ?? '',
+    valorLiquido: xmlTag(fat, 'vLiq') ?? ''
   };
 }
 
@@ -356,17 +531,24 @@ function xmlTag(xml: string, tagName: string): string | null {
   return match ? unescapeXml(match[1]) : null;
 }
 
+/** Tag opcional: ausente no XML fica indefinida (nunca vira "0.00"). */
+function opcional(xml: string, tagName: string): string | undefined {
+  return xmlTag(xml, tagName) ?? undefined;
+}
+
+// O & sai por ultimo, senao "&amp;lt;" viraria "<".
 function unescapeXml(value: string): string {
   return value
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 }
 
+// Nome exato da tag: sem isso `IS` casava com `ISSQN` e `ICMS` com `ICMSTot`.
 function extractBlock(xml: string, tagName: string): string {
-  const match = xml.match(new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)</${tagName}>`));
+  const match = xml.match(new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)</${tagName}>`));
   return match ? match[0] : '';
 }
 
@@ -375,20 +557,15 @@ function extractAttr(xml: string, tagName: string, attr: string): string | null 
   return match ? match[1] : null;
 }
 
-function formatDate(isoDate: string): string {
-  if (!isoDate) return '';
-  try {
-    const d = new Date(isoDate);
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const yyyy = d.getFullYear();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const min = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${dd}/${mm}/${yyyy} ${hh}:${min}:${ss}`;
-  } catch {
-    return isoDate;
-  }
+/**
+ * Data e hora como estao no XML. Nao converte por `Date`: o servidor roda em
+ * UTC e a hora impressa sairia adiantada em relacao a da nota.
+ */
+export function formatDate(isoDate: string): string {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}:\d{2}))?/);
+  if (!m) return isoDate;
+  const data = `${m[3]}/${m[2]}/${m[1]}`;
+  return m[4] ? `${data} ${m[4]}` : data;
 }
 
 function formatDateShort(dateStr: string): string {

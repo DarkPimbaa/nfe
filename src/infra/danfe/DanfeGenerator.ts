@@ -1,4 +1,4 @@
-import { DanfeData } from './xml-parser';
+import { DanfeData, DanfeProduto } from './xml-parser';
 import { encodeCode128C, getBarcodeWidth } from './barcode128';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 
@@ -11,6 +11,8 @@ interface PdfDoc {
   fillColor(color: string): PdfDoc;
   lineWidth(width: number): PdfDoc;
   text(text: string, x: number, y: number, options?: Record<string, unknown>): PdfDoc;
+  widthOfString(text: string): number;
+  heightOfString(text: string, options?: Record<string, unknown>): number;
   rect(x: number, y: number, w: number, h: number): PdfDoc;
   stroke(color: string): PdfDoc;
   fill(color: string): PdfDoc;
@@ -28,14 +30,34 @@ interface PdfDoc {
 const M = 28;
 const W = 595.28 - M * 2;
 const PH = 841.89;
+const FUNDO = PH - M;
 const F = 7;
 const FS = 6;
+const FR = 5;
 const FL = 14;
-const FT = 10;
 const P = 3;
-const RH = 22;
-const LH = 10;
+const RH = 20;
 const LC = '#666666';
+const PRETO = '#000000';
+const N = 'Helvetica';
+const B = 'Helvetica-Bold';
+
+/** NT 2026.010, 4.2: o campo leva o codigo e o nome do regime. */
+const REGIME: Record<string, string> = {
+  '1': '1 - SIMPLES NACIONAL',
+  '2': '2 - SIMPLES NACIONAL, EXCESSO DE SUBLIMITE',
+  '3': '3 - REGIME NORMAL',
+  '4': '4 - MEI'
+};
+
+const FRETE: Record<string, string> = {
+  '0': '0 - Remetente (CIF)',
+  '1': '1 - Destinatário (FOB)',
+  '2': '2 - Terceiros',
+  '3': '3 - Próprio, remetente',
+  '4': '4 - Próprio, destinatário',
+  '9': '9 - Sem frete'
+};
 
 async function loadPdfKit(): Promise<new (options: Record<string, unknown>) => PdfDoc> {
   try {
@@ -53,6 +75,36 @@ export interface DanfeEspelhoOpcoes {
   detalhe?: string;
 }
 
+/** Campo de um quadro: `largura` em fração da folha. */
+type Campo = {
+  readonly rotulo: string;
+  readonly valor?: string;
+  readonly largura: number;
+  readonly direita?: boolean;
+  readonly negrito?: boolean;
+};
+
+/** Linha "rótulo … valor" das colunas de tributos do item. */
+type LinhaTributo = readonly [rotulo: string, valor: string];
+
+const COLUNAS = [
+  { titulo: 'DESCRIÇÃO DO PRODUTO / SERVIÇO', w: 160 },
+  { titulo: 'CST / CFOP', w: 48 },
+  { titulo: 'QTD / UN', w: 40 },
+  { titulo: 'VLR UNIT', w: 44 },
+  { titulo: 'VLR TOTAL', w: 48 },
+  { titulo: 'BASES DE CÁLCULO', w: 70 },
+  { titulo: 'ALÍQUOTAS', w: 60 },
+  { titulo: 'VALOR DOS TRIBUTOS', w: 69.28 }
+] as const;
+
+/**
+ * DANFE da NF-e modelo 55, retrato, no leiaute da NT 2026.010.
+ *
+ * Só imprime o que está no XML: campo condicional ausente (ou zerado) não
+ * aparece. O "tipo de regime de apuração do IBS e da CBS" é área reservada, sem
+ * conteúdo, até a NT que definir a tag. QR Code no 55 (NT, 4.5) não é impresso.
+ */
 export class DanfeGenerator {
   private espelho = false;
   private detalheEspelho = '';
@@ -62,14 +114,19 @@ export class DanfeGenerator {
     this.espelho = opts?.espelho === true;
     this.detalheEspelho = opts?.detalhe ?? '';
     return new Promise((resolve, reject) => {
-      const doc = new PDFDocument({ size: 'A4', margin: M, bufferPages: true });
+      // Margem de baixo zero: a quebra de página é só a nossa (o pdfkit criaria
+      // folha em branco ao escrever no rodapé).
+      const doc = new PDFDocument({
+        size: 'A4',
+        margins: { top: M, left: M, right: M, bottom: 0 },
+        bufferPages: true
+      });
       const chunks: Buffer[] = [];
       doc.on('data', (chunk: unknown) => chunks.push(chunk as Buffer));
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', reject);
       try {
-        this.renderPage(doc, data);
-        if (this.espelho) this.carimbarEspelho(doc);
+        this.renderizar(doc, data);
         doc.end();
       } catch (err) {
         reject(err);
@@ -77,663 +134,789 @@ export class DanfeGenerator {
     });
   }
 
-  /** Tarja + marca d'água + rodapé do espelho em TODAS as páginas. */
-  private carimbarEspelho(doc: PdfDoc): void {
-    const range = doc.bufferedPageRange();
-    for (let i = range.start; i < range.start + range.count; i++) {
-      doc.switchToPage(i);
-      doc.save();
-      doc.rotate(-45, { origin: [297.64, 420.94] });
-      doc.fontSize(64).font('Helvetica-Bold').fillColor('#DDDDDD');
-      doc.text('ESPELHO — SEM VALOR FISCAL', -60, 400, { width: 720, align: 'center' });
-      doc.restore();
-      doc.fontSize(FS).font('Helvetica').fillColor('#000000');
-      doc.text(
-        `ESPELHO — SEM VALOR FISCAL · ${this.detalheEspelho}`,
-        M, PH - M + 4, { width: W, align: 'center' }
-      );
+  private renderizar(doc: PdfDoc, d: DanfeData): void {
+    const topoFolha1 = this.espelho ? this.faixaEspelho(doc, M) : this.canhoto(doc, d, M);
+    let y = this.identificacao(doc, d, topoFolha1);
+    y = this.destinatario(doc, d, y);
+    y = this.cobranca(doc, d, y);
+    y = this.pagamento(doc, d, y);
+    y = this.totais(doc, d, y);
+    y = this.transportador(doc, d, y);
+    y = this.produtos(doc, d, y);
+    this.dadosAdicionais(doc, d, y);
+    this.acabamento(doc, topoFolha1);
+  }
+
+  /** Folha nova: repete a identificação da nota (chave, número, protocolo). */
+  private novaFolha(doc: PdfDoc, d: DanfeData): number {
+    doc.addPage();
+    return this.identificacao(doc, d, M) + 2;
+  }
+
+  /** O quadro de altura `h` cabe na folha? Se não, vai inteiro para a próxima. */
+  private comEspaco(doc: PdfDoc, d: DanfeData, y: number, h: number): number {
+    return y + h > FUNDO ? this.novaFolha(doc, d) : y;
+  }
+
+  /** Número da folha e marcas de "sem valor fiscal", com o total já conhecido. */
+  private acabamento(doc: PdfDoc, topoFolha1: number): void {
+    const { start, count } = doc.bufferedPageRange();
+    const c1 = W * 0.35;
+    const c2 = W * 0.25;
+    for (let i = 0; i < count; i++) {
+      doc.switchToPage(start + i);
+      doc.fontSize(F).font(B).fillColor(PRETO);
+      doc.text(`FOLHA ${i + 1}/${count}`, M + c1, (i === 0 ? topoFolha1 : M) + 78, {
+        width: c2,
+        align: 'center'
+      });
+      if (this.espelho) {
+        doc.fontSize(FS).font(N).fillColor(PRETO);
+        doc.text(`ESPELHO — SEM VALOR FISCAL · ${this.detalheEspelho}`, M, FUNDO + 6, {
+          width: W,
+          align: 'center'
+        });
+      }
     }
   }
 
-  private renderPage(doc: PdfDoc, d: DanfeData): void {
-    let y = M;
-    // Espelho: faixa de aviso no lugar do canhoto (vedado no espelho).
-    y = this.espelho ? this.faixaEspelho(doc, y) : this.canhoto(doc, d, y);
-    y = this.cabecalho(doc, d, y);
-    y = this.naturezaProtocolo(doc, d, y);
-    y = this.ieRow(doc, d, y);
-    y = this.destinatario(doc, d, y);
-    if (d.fatura) { y += 2; y = this.fatura(doc, d, y); }
-    if (d.duplicatas && d.duplicatas.length > 0) { y += 2; y = this.duplicatas(doc, d, y); }
-    if (d.pagamentos.length > 0) { y += 2; y = this.pagamento(doc, d, y); }
-    y += 2; y = this.impostos(doc, d, y);
-    y += 2; y = this.transportador(doc, d, y);
-    y += 2; y = this.produtos(doc, d, y);
-    y += 2; this.dadosAdicionais(doc, d, y);
+  /**
+   * Marca d'água da folha corrente. Sai antes do conteúdo para ficar por baixo
+   * e não atrapalhar a leitura.
+   */
+  private marca(doc: PdfDoc, d: DanfeData): void {
+    const homologacao = d.ambiente === '2';
+    if (!this.espelho && !homologacao) return;
+    const texto = this.espelho ? 'ESPELHO — SEM VALOR FISCAL' : 'HOMOLOGAÇÃO — SEM VALOR FISCAL';
+    doc.save();
+    doc.rotate(-45, { origin: [297.64, 420.94] });
+    doc.fontSize(40).font(B).fillColor('#DDDDDD');
+    doc.text(texto, -100, 400, { width: 800, align: 'center', lineBreak: false });
+    doc.restore();
+    doc.fillColor(PRETO);
   }
 
   // === FAIXA DO ESPELHO (substitui o canhoto, vedado) ===
   private faixaEspelho(doc: PdfDoc, y: number): number {
     const h = 44;
     this.box(doc, M, y, W, h);
-    doc.fontSize(FL).font('Helvetica-Bold');
+    doc.fontSize(FL).font(B);
     doc.text('ESPELHO — SEM VALOR FISCAL', M, y + 4, { width: W, align: 'center' });
-    doc.fontSize(FS).font('Helvetica');
+    doc.fontSize(FS).font(N);
     doc.text(
       'Pré-visualização do rascunho — não autoriza circulação de mercadoria, não comprova operação, não substitui DANFE/cupom.',
-      M + P, y + 24, { width: W - P * 2, align: 'center' }
+      M + P,
+      y + 24,
+      { width: W - P * 2, align: 'center' }
     );
     return y + h + 4;
   }
 
   // === CANHOTO ===
   private canhoto(doc: PdfDoc, d: DanfeData, y: number): number {
-    const h = 55;
-    this.box(doc, M, y, W * 0.82, h);
-    doc.fontSize(FS).font('Helvetica');
+    const wt = W * 0.82;
+    const h = 28;
+    this.box(doc, M, y, wt, h);
+    doc.fontSize(FS).font(N).fillColor(PRETO);
     doc.text(
-      `RECEBEMOS DE ${d.emitente.nome} OS PRODUTOS E/OU SERVICOS CONSTANTES DA NOTA FISCAL ELETRONICA INDICADA ABAIXO.`,
-      M + P, y + P, { width: W * 0.82 - P * 2 }
+      `RECEBEMOS DE ${d.emitente.nome} OS PRODUTOS/SERVIÇOS CONSTANTES DA NOTA FISCAL ELETRÔNICA INDICADA AO LADO. ` +
+        `EMISSÃO: ${d.dataEmissao.split(' ')[0]}  VALOR TOTAL: R$ ${this.num(d.totais.valorNfe)}  DESTINATÁRIO: ${d.destinatario.nome}`,
+      M + P,
+      y + P,
+      { width: wt - P * 2, height: h - P * 2, ellipsis: true }
     );
-    doc.text(`EMISSAO: ${d.dataEmissao}  VALOR TOTAL: R$ ${this.fmtNum(d.totais.valorNfe, 2)}  DESTINATARIO: ${d.destinatario.nome}`,
-      M + P, y + 20, { width: W * 0.82 - P * 2 }
-    );
+    const rh = 20;
+    this.campos(doc, y + h, rh, [
+      { rotulo: 'DATA DE RECEBIMENTO', largura: 0.25 },
+      { rotulo: 'IDENTIFICAÇÃO E ASSINATURA DO RECEBEDOR', largura: 0.57 }
+    ]);
 
-    const x2 = M + W * 0.82;
-    this.box(doc, x2, y, W * 0.18, h);
-    doc.fontSize(FT).font('Helvetica-Bold');
-    doc.text('NF-e', x2, y + 4, { width: W * 0.18, align: 'center' });
-    doc.fontSize(F).font('Helvetica-Bold');
-    const numFmt = d.numero.padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3');
-    doc.text(`N. ${numFmt}`, x2, y + 20, { width: W * 0.18, align: 'center' });
-    doc.text(`Serie ${d.serie.padStart(3, '0')}`, x2, y + 30, { width: W * 0.18, align: 'center' });
+    const x2 = M + wt;
+    this.box(doc, x2, y, W * 0.18, h + rh);
+    doc.fontSize(10).font(B);
+    doc.text('NF-e', x2, y + 6, { width: W * 0.18, align: 'center' });
+    doc.fontSize(F);
+    doc.text(`Nº ${this.numero(d)}`, x2, y + 22, { width: W * 0.18, align: 'center' });
+    doc.text(`SÉRIE ${d.serie.padStart(3, '0')}`, x2, y + 33, { width: W * 0.18, align: 'center' });
 
-    y += h;
-    const rh = 18;
-    this.box(doc, M, y, W * 0.3, rh);
-    this.label(doc, 'DATA DE RECEBIMENTO', M + P, y + P);
-    this.box(doc, M + W * 0.3, y, W * 0.7, rh);
-    this.label(doc, 'IDENTIFICACAO E ASSINATURA DO RECEBEDOR', M + W * 0.3 + P, y + P);
-    y += rh;
-
+    y += h + rh;
     doc.dash(4, { space: 2 }).lineWidth(0.5);
-    doc.moveTo(M, y + 4).lineTo(M + W, y + 4).stroke('#000000');
+    doc
+      .moveTo(M, y + 4)
+      .lineTo(M + W, y + 4)
+      .stroke(PRETO);
     doc.undash();
-
-    return y + 10;
+    return y + 8;
   }
 
-  // === CABECALHO ===
-  private cabecalho(doc: PdfDoc, d: DanfeData, y: number): number {
+  // === IDENTIFICACAO DA NOTA (repetida em todas as folhas) ===
+  private identificacao(doc: PdfDoc, d: DanfeData, y: number): number {
+    this.marca(doc, d);
     const h = 90;
-    const c1 = W * 0.35, c2 = W * 0.25, c3 = W * 0.40;
+    const c1 = W * 0.35;
+    const c2 = W * 0.25;
+    const c3 = W * 0.4;
 
-    // Col 1: Emitente
+    // Emitente
     this.box(doc, M, y, c1, h);
-    doc.fontSize(FS).font('Helvetica').fillColor(LC);
-    doc.text('IDENTIFICACAO DO EMITENTE', M + P, y + P, { width: c1 - P * 2 });
-    doc.fillColor('#000000');
-    doc.fontSize(9).font('Helvetica-Bold');
-    doc.text(d.emitente.nome, M + P, y + 14, { width: c1 - P * 2 });
-    doc.fontSize(F).font('Helvetica');
-    const emitEnder = [
-      d.emitente.fantasia ?? d.emitente.nome,
-      d.emitente.endereco,
-      d.emitente.bairro,
-      `${d.emitente.cidade} - ${d.emitente.uf} - ${this.fmtCep(d.emitente.cep)}`,
-      d.emitente.fone ? `Fone/Fax: ${d.emitente.fone}` : ''
-    ].filter(Boolean).join('\n');
-    doc.text(emitEnder, M + P, y + 28, { width: c1 - P * 2 });
+    const e = d.emitente;
+    const larg = { width: c1 - P * 2, align: 'center' };
+    doc.fontSize(9).font(B).fillColor(PRETO);
+    const alturaNome = Math.min(doc.heightOfString(e.nome, larg), 33);
+    doc.text(e.nome, M + P, y + 8, { ...larg, height: alturaNome, ellipsis: true });
+    doc.fontSize(F).font(N);
+    doc.text(
+      [
+        e.fantasia && e.fantasia !== e.nome ? e.fantasia : '',
+        this.endereco(e),
+        e.bairro,
+        `${e.cidade}/${e.uf} - CEP ${this.cep(e.cep)}`,
+        e.fone ? `Fone: ${this.fone(e.fone)}` : ''
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      M + P,
+      y + 11 + alturaNome,
+      { ...larg, height: h - 14 - alturaNome, ellipsis: true }
+    );
 
-    // Col 2: DANFE (espelho: título e qualificante trocados)
+    // DANFE (espelho: título e qualificante trocados)
     const x2 = M + c1;
+    const meio = { width: c2, align: 'center' };
     this.box(doc, x2, y, c2, h);
-    doc.fontSize(FL).font('Helvetica-Bold');
-    if (this.espelho) {
-      doc.text('ESPELHO', x2, y + 6, { width: c2, align: 'center' });
-      doc.fontSize(FS).font('Helvetica');
-      doc.text('Sem valor fiscal\nPre-visualizacao', x2, y + 22, { width: c2, align: 'center' });
-    } else {
-      doc.text('DANFE', x2, y + 6, { width: c2, align: 'center' });
-      doc.fontSize(FS).font('Helvetica');
-      doc.text('Documento Auxiliar da Nota\nFiscal Eletronica', x2, y + 22, { width: c2, align: 'center' });
-    }
+    doc.fontSize(FL).font(B);
+    doc.text(this.espelho ? 'ESPELHO' : 'DANFE', x2, y + 5, meio);
+    doc.fontSize(FS).font(N);
+    doc.text(
+      this.espelho
+        ? 'Sem valor fiscal\nPré-visualização'
+        : 'DOCUMENTO AUXILIAR DA\nNOTA FISCAL ELETRÔNICA',
+      x2,
+      y + 21,
+      meio
+    );
+    doc.fontSize(F);
+    doc.text('0 - ENTRADA', x2 + 22, y + 38, { lineBreak: false });
+    doc.text('1 - SAÍDA', x2 + 22, y + 47, { lineBreak: false });
+    doc.rect(x2 + c2 - 40, y + 38, 16, 15).stroke(PRETO);
+    doc.fontSize(10).font(B);
+    doc.text(d.tipoOperacao === 'ENTRADA' ? '0' : '1', x2 + c2 - 40, y + 42, {
+      width: 16,
+      align: 'center'
+    });
+    doc.fontSize(F);
+    doc.text(this.espelho ? 'Nº — (não reservado)' : `Nº ${this.numero(d)}`, x2, y + 60, meio);
+    doc.text(`SÉRIE ${d.serie.padStart(3, '0')}`, x2, y + 69, meio);
+    // "FOLHA X/Y" entra no acabamento, quando o total é conhecido.
 
-    doc.fontSize(F).font('Helvetica');
-    const isEntrada = d.tipoOperacao === 'ENTRADA';
-    doc.text('0 - ENTRADA', x2 + 8, y + 42, {});
-    doc.text('1 - SAIDA', x2 + 8, y + 52, {});
-    const boxY = isEntrada ? y + 42 : y + 52;
-    doc.rect(x2 + c2 - 25, boxY - 1, 14, 10).stroke('#000000');
-    doc.fontSize(9).font('Helvetica-Bold');
-    doc.text(isEntrada ? '0' : '1', x2 + c2 - 25, boxY, { width: 14, align: 'center' });
-
-    doc.fontSize(F).font('Helvetica-Bold');
-    doc.text(`N. ${this.espelho ? '— (nao reservado)' : numFmt(d.numero)}`, x2, y + 66, { width: c2, align: 'center' });
-    doc.text(`Serie ${d.serie.padStart(3, '0')}`, x2, y + 76, { width: c2, align: 'center' });
-    doc.fontSize(FS).font('Helvetica');
-    doc.text('Folha 1/1', x2, y + 84, { width: c2, align: 'center' });
-
-    // Col 3: Barcode + Chave (espelho: suprimidos, nunca chave falsa)
-    const x3 = M + c1 + c2;
+    // Chave (espelho: suprimida, nunca chave falsa)
+    const x3 = x2 + c2;
     this.box(doc, x3, y, c3, h);
-    if (this.espelho) {
-      doc.fontSize(F).font('Helvetica');
-      doc.text('— (nao reservada)', x3 + P, y + 48, { width: c3 - P * 2 });
-    } else {
-      this.renderBarcode(doc, d.chaveAcesso, x3 + 10, y + 6, c3 - 20, 28);
-    }
+    if (!this.espelho) this.codigoDeBarras(doc, d.chaveAcesso, x3 + 8, y + 6, c3 - 16, 30);
+    this.rotulo(doc, 'CHAVE DE ACESSO', x3 + P, y + 42);
+    doc.fontSize(F).font(B).fillColor(PRETO);
+    doc.text(
+      this.espelho ? '— (não reservada)' : d.chaveAcesso.replace(/(\d{4})/g, '$1 ').trim(),
+      x3 + P,
+      y + 51,
+      { width: c3 - P * 2, align: 'center' }
+    );
+    doc.fontSize(FS).font(N);
+    doc.text(
+      'Consulte a autenticidade no portal nacional da NF-e\nwww.nfe.fazenda.gov.br/portal ou no site da SEFAZ autorizadora',
+      x3 + P,
+      y + 66,
+      { width: c3 - P * 2, align: 'center' }
+    );
+    y += h;
 
-    doc.fontSize(FS).font('Helvetica-Bold');
-    doc.text('CHAVE DE ACESSO', x3 + P, y + 38, {});
-    doc.fontSize(F).font('Helvetica');
-    if (!this.espelho) {
-      const chave = d.chaveAcesso.replace(/(\d{4})/g, '$1 ').trim();
-      doc.text(chave, x3 + P, y + 48, { width: c3 - P * 2 });
-    }
-
-    doc.fontSize(FS).font('Helvetica');
-    doc.text('Consulta de autenticidade no portal nacional da NF-e', x3 + P, y + 62, { width: c3 - P * 2 });
-    doc.text('www.nfe.fazenda.gov.br/portal ou no site da Sefaz Autorizadora', x3 + P, y + 72, { width: c3 - P * 2 });
-
-    return y + h;
-  }
-
-  // === NATUREZA + PROTOCOLO ===
-  private naturezaProtocolo(doc: PdfDoc, d: DanfeData, y: number): number {
-    const c1 = W * 0.55, c2 = W * 0.45;
-    this.box(doc, M, y, c1, RH);
-    this.label(doc, 'NATUREZA DA OPERACAO', M + P, y + P);
-    this.val(doc, d.naturezaOperacao, M + P, y + 12, c1 - P * 2, true);
-
-    this.box(doc, M + c1, y, c2, RH);
-    this.label(doc, 'PROTOCOLO DE AUTORIZACAO DE USO', M + c1 + P, y + P);
-    this.val(doc, this.espelho ? '— (sem protocolo)' : `${d.protocolo} - ${d.dataAutorizacao}`, M + c1 + P, y + 12, c2 - P * 2);
-
-    return y + RH;
-  }
-
-  // === IE / IM / IE ST / CNPJ ===
-  private ieRow(doc: PdfDoc, d: DanfeData, y: number): number {
-    const cw = [W * 0.25, W * 0.25, W * 0.25, W * 0.25];
-    let x = M;
-
-    this.box(doc, x, y, cw[0], RH);
-    this.label(doc, 'INSCRICAO ESTADUAL', x + P, y + P);
-    this.val(doc, d.emitente.ie, x + P, y + 12);
-    x += cw[0];
-
-    this.box(doc, x, y, cw[1], RH);
-    this.label(doc, 'INSCRICAO MUNICIPAL', x + P, y + P);
-    this.val(doc, d.emitente.im ?? '', x + P, y + 12);
-    x += cw[1];
-
-    this.box(doc, x, y, cw[2], RH);
-    this.label(doc, 'INSCRICAO ESTADUAL DO SUBST. TRIBUT.', x + P, y + P);
-    this.val(doc, d.emitente.ieSt ?? '', x + P, y + 12);
-    x += cw[2];
-
-    this.box(doc, x, y, cw[3], RH);
-    this.label(doc, 'CNPJ / CPF', x + P, y + P);
-    this.val(doc, this.fmtDoc(d.emitente.cnpj), x + P, y + 12);
-
+    const protocolo = [d.protocolo, d.dataAutorizacao].filter(Boolean).join(' - ');
+    this.campos(doc, y, RH, [
+      { rotulo: 'NATUREZA DA OPERAÇÃO', valor: d.naturezaOperacao, largura: 0.6, negrito: true },
+      {
+        rotulo: 'PROTOCOLO DE AUTORIZAÇÃO DE USO',
+        valor: this.espelho ? '— (sem protocolo)' : protocolo,
+        largura: 0.4,
+        negrito: true
+      }
+    ]);
+    y += RH;
+    this.campos(doc, y, RH, [
+      { rotulo: 'INSCRIÇÃO ESTADUAL', valor: e.ie, largura: 0.34 },
+      { rotulo: 'INSCRIÇÃO ESTADUAL DO SUBSTITUTO TRIBUTÁRIO', valor: e.ieSt, largura: 0.33 },
+      { rotulo: 'CNPJ / CPF', valor: this.doc(e.cnpj), largura: 0.33 }
+    ]);
+    y += RH;
+    this.campos(doc, y, RH, [
+      {
+        rotulo: 'CÓDIGO DO REGIME TRIBUTÁRIO',
+        valor: e.crt ? (REGIME[e.crt] ?? e.crt) : undefined,
+        largura: 0.5
+      },
+      { rotulo: 'TIPO DE REGIME DE APURAÇÃO DO IBS E DA CBS', largura: 0.5 }
+    ]);
     return y + RH;
   }
 
   // === DESTINATARIO ===
   private destinatario(doc: PdfDoc, d: DanfeData, y: number): number {
-    this.sectionTitle(doc, 'DESTINATARIO / REMETENTE', y);
-    y += 10;
-
-    // Linha 1
-    const r1 = [W * 0.50, W * 0.25, W * 0.25];
-    let x = M;
-    this.box(doc, x, y, r1[0], RH);
-    this.label(doc, 'NOME / RAZAO SOCIAL', x + P, y + P);
-    this.val(doc, d.destinatario.nome, x + P, y + 12, r1[0] - P * 2);
-    x += r1[0];
-
-    this.box(doc, x, y, r1[1], RH);
-    this.label(doc, 'CNPJ / CPF', x + P, y + P);
-    this.val(doc, this.fmtDoc(d.destinatario.cnpjCpf), x + P, y + 12);
-    x += r1[1];
-
-    this.box(doc, x, y, r1[2], RH);
-    this.label(doc, 'DATA DA EMISSAO', x + P, y + P);
-    this.val(doc, this.espelho ? '— (previsao)' : (d.dataEmissao.split(' ')[0] ?? d.dataEmissao), x + P, y + 12);
+    const r = d.destinatario;
+    const [diaSaida, horaSaida] = (d.dataSaida ?? '').split(' ');
+    y = this.titulo(doc, 'DESTINATÁRIO / REMETENTE', y + 2);
+    this.campos(doc, y, RH, [
+      { rotulo: 'NOME / RAZÃO SOCIAL', valor: r.nome, largura: 0.55 },
+      { rotulo: 'CNPJ / CPF', valor: this.doc(r.cnpjCpf), largura: 0.25 },
+      {
+        rotulo: 'DATA DE EMISSÃO',
+        valor: this.espelho ? '— (previsão)' : d.dataEmissao.split(' ')[0],
+        largura: 0.2
+      }
+    ]);
     y += RH;
-
-    // Linha 2
-    const r2 = [W * 0.40, W * 0.25, W * 0.15, W * 0.20];
-    x = M;
-    this.box(doc, x, y, r2[0], RH);
-    this.label(doc, 'ENDERECO', x + P, y + P);
-    this.val(doc, d.destinatario.endereco, x + P, y + 12, r2[0] - P * 2);
-    x += r2[0];
-
-    this.box(doc, x, y, r2[1], RH);
-    this.label(doc, 'BAIRRO / DISTRITO', x + P, y + P);
-    this.val(doc, d.destinatario.bairro, x + P, y + 12);
-    x += r2[1];
-
-    this.box(doc, x, y, r2[2], RH);
-    this.label(doc, 'CEP', x + P, y + P);
-    this.val(doc, this.fmtCep(d.destinatario.cep), x + P, y + 12);
-    x += r2[2];
-
-    this.box(doc, x, y, r2[3], RH);
-    this.label(doc, 'DATA DA SAIDA/ENTRADA', x + P, y + P);
-    this.val(doc, d.dataSaida?.split(' ')[0] ?? '', x + P, y + 12);
+    this.campos(doc, y, RH, [
+      { rotulo: 'ENDEREÇO', valor: this.endereco(r), largura: 0.45 },
+      { rotulo: 'BAIRRO / DISTRITO', valor: r.bairro, largura: 0.22 },
+      { rotulo: 'CEP', valor: this.cep(r.cep), largura: 0.13 },
+      { rotulo: 'DATA DE ENTRADA / SAÍDA', valor: diaSaida, largura: 0.2 }
+    ]);
     y += RH;
-
-    // Linha 3
-    const r3 = [W * 0.30, W * 0.08, W * 0.22, W * 0.20, W * 0.20];
-    x = M;
-    this.box(doc, x, y, r3[0], RH);
-    this.label(doc, 'MUNICIPIO', x + P, y + P);
-    this.val(doc, d.destinatario.cidade, x + P, y + 12);
-    x += r3[0];
-
-    this.box(doc, x, y, r3[1], RH);
-    this.label(doc, 'UF', x + P, y + P);
-    this.val(doc, d.destinatario.uf, x + P, y + 12);
-    x += r3[1];
-
-    this.box(doc, x, y, r3[2], RH);
-    this.label(doc, 'FONE / FAX', x + P, y + P);
-    this.val(doc, d.destinatario.fone ?? '', x + P, y + 12);
-    x += r3[2];
-
-    this.box(doc, x, y, r3[3], RH);
-    this.label(doc, 'INSCRICAO ESTADUAL', x + P, y + P);
-    this.val(doc, d.destinatario.ie ?? '', x + P, y + 12);
-    x += r3[3];
-
-    this.box(doc, x, y, r3[4], RH);
-    this.label(doc, 'HORA DA SAIDA/ENTRADA', x + P, y + P);
-    const horaSaida = d.dataSaida ? d.dataSaida.split(' ')[1] ?? '' : '';
-    this.val(doc, horaSaida, x + P, y + 12);
-
+    this.campos(doc, y, RH, [
+      { rotulo: 'MUNICÍPIO', valor: r.cidade, largura: 0.35 },
+      { rotulo: 'UF', valor: r.uf, largura: 0.06 },
+      { rotulo: 'FONE / FAX', valor: r.fone ? this.fone(r.fone) : undefined, largura: 0.19 },
+      { rotulo: 'INSCRIÇÃO ESTADUAL', valor: r.ie, largura: 0.2 },
+      { rotulo: 'HORA DE SAÍDA', valor: horaSaida, largura: 0.2 }
+    ]);
     return y + RH;
   }
 
-  // === FATURA ===
-  private fatura(doc: PdfDoc, d: DanfeData, y: number): number {
-    if (!d.fatura) return y;
-    this.sectionTitle(doc, 'FATURA', y);
-    y += 10;
-
-    const cw = [W * 0.05, W * 0.25, W * 0.25, W * 0.20, W * 0.25];
-    let x = M;
-
-    this.box(doc, M, y, W, RH + 8);
-    this.label(doc, 'DADOS DA FATURA', M + P, y + P);
-    y += 8;
-
-    x = M;
-    this.label(doc, 'NUMERO', x + P + cw[0], y + P);
-    this.val(doc, d.fatura.numero, x + P + cw[0], y + 12, cw[1] - P * 2, true);
-    x += cw[0] + cw[1];
-
-    this.label(doc, 'VALOR ORIGINAL', x + P, y + P);
-    this.valRight(doc, this.fmtNum(d.fatura.valorOriginal, 2), x + P, y + 12, cw[2] - P * 2);
-    x += cw[2];
-
-    this.label(doc, 'VALOR DESCONTO', x + P, y + P);
-    this.valRight(doc, this.fmtNum(d.fatura.valorDesconto, 2), x + P, y + 12, cw[3] - P * 2);
-    x += cw[3];
-
-    this.label(doc, 'VALOR LIQUIDO', x + P, y + P);
-    this.valRight(doc, this.fmtNum(d.fatura.valorLiquido, 2), x + P, y + 12, cw[4] - P * 2);
-
-    return y + RH;
-  }
-
-  // === DUPLICATAS ===
-  private duplicatas(doc: PdfDoc, d: DanfeData, y: number): number {
-    if (!d.duplicatas || d.duplicatas.length === 0) return y;
-    this.sectionTitle(doc, 'DUPLICATAS', y);
-    y += 10;
-
-    this.box(doc, M, y, W, RH);
-    doc.fontSize(FS).font('Helvetica');
-    let x = M + P;
-    for (const dup of d.duplicatas) {
-      const txt = `Num. ${dup.numero}  Venc. ${dup.vencimento}  Valor R$ ${this.fmtNum(dup.valor, 2)}`;
-      doc.text(txt, x, y + 4, { width: W / 3 - P * 2 });
-      x += W / 3;
-      if (x > M + W - 50) break;
+  // === FATURA / DUPLICATAS ===
+  private cobranca(doc: PdfDoc, d: DanfeData, y: number): number {
+    const dups = d.duplicatas ?? [];
+    if (!d.fatura && dups.length === 0) return y;
+    y = this.titulo(doc, 'FATURA / DUPLICATAS', y + 2);
+    if (d.fatura) {
+      this.campos(doc, y, RH, [
+        { rotulo: 'FATURA', valor: d.fatura.numero, largura: 0.25 },
+        { rotulo: 'VALOR ORIGINAL', valor: this.num(d.fatura.valorOriginal), largura: 0.25 },
+        { rotulo: 'DESCONTO', valor: this.num(d.fatura.valorDesconto), largura: 0.25 },
+        { rotulo: 'VALOR LÍQUIDO', valor: this.num(d.fatura.valorLiquido), largura: 0.25 }
+      ]);
+      y += RH;
     }
-
-    return y + RH;
+    return this.grade(
+      doc,
+      d,
+      y,
+      dups.map((x) => `${x.numero}   venc. ${x.vencimento}   R$ ${this.num(x.valor)}`),
+      3
+    );
   }
 
-  // === PAGAMENTO ===
+  // === PAGAMENTO (fora do modelo da NT; mantido porque está no XML) ===
   private pagamento(doc: PdfDoc, d: DanfeData, y: number): number {
-    this.sectionTitle(doc, 'PAGAMENTO', y);
-    y += 10;
-
-    this.box(doc, M, y, W, RH);
-    doc.fontSize(FS).font('Helvetica');
-    let x = M + P;
-    const colW = W / Math.min(d.pagamentos.length, 4);
-    for (const pg of d.pagamentos) {
-      doc.text(`Forma`, x, y + P, {});
-      doc.font('Helvetica-Bold').text(pg.forma, x + 30, y + P, {});
-      doc.font('Helvetica').text(`Valor`, x, y + P + 8, {});
-      doc.font('Helvetica-Bold').text(`R$ ${this.fmtNum(pg.valor, 2)}`, x + 30, y + P + 8, {});
-      x += colW;
-    }
-
-    return y + RH;
+    if (d.pagamentos.length === 0) return y;
+    y = this.titulo(doc, 'PAGAMENTO', this.comEspaco(doc, d, y, 22) + 2);
+    return this.grade(
+      doc,
+      d,
+      y,
+      d.pagamentos.map((x) => `${x.forma}   R$ ${this.num(x.valor)}`),
+      4
+    );
   }
 
-  // === CALCULO DO IMPOSTO ===
-  private impostos(doc: PdfDoc, d: DanfeData, y: number): number {
-    this.sectionTitle(doc, 'CALCULO DO IMPOSTO', y);
-    y += 10;
-
+  // === TOTAIS (tres quadros da NT 2026.010) ===
+  private totais(doc: PdfDoc, d: DanfeData, y: number): number {
     const t = d.totais;
-    const c6 = W / 6;
-
-    // Linha 1
-    const row1: [string, string][] = [
-      ['BASE DE CALC. DO ICMS', t.bcIcms],
-      ['VALOR DO ICMS', t.valorIcms],
-      ['BASE DE CALC. ICMS S.T.', t.bcIcmsSt],
-      ['VALOR DO ICMS SUBST.', t.valorIcmsSt],
-      ['V. IMP. IMPORTACAO', t.valorImportacao],
-      ['V. TOTAL PRODUTOS', t.valorProdutos]
-    ];
-    this.fieldRow(doc, row1, y, c6, RH);
-    y += RH;
-
-    // Linha 2
-    const row2: [string, string][] = [
+    y = this.comEspaco(doc, d, y, 11 + RH);
+    y = this.titulo(doc, 'TOTAL DOS PRODUTOS E TOTAL DA NOTA', y + 2);
+    y = this.valores(doc, y, [
+      ['VALOR TOTAL DOS PRODUTOS', t.valorProdutos],
       ['VALOR DO FRETE', t.valorFrete],
       ['VALOR DO SEGURO', t.valorSeguro],
       ['DESCONTO', t.desconto],
       ['OUTRAS DESPESAS', t.outrasDespesas],
-      ['VALOR TOTAL IPI', t.valorIpi],
-      ['V. TOTAL DA NOTA', t.valorNfe]
-    ];
-    this.fieldRow(doc, row2, y, c6, RH);
+      ['VALOR TOTAL DA NOTA', t.valorNfe]
+    ]);
 
+    y = this.comEspaco(doc, d, y, 11 + RH * 3);
+    y = this.titulo(doc, 'TOTAL DO ICMS / IPI', y + 2);
+    y = this.valores(doc, y, [
+      ['BASE DE CÁLCULO DO ICMS', t.bcIcms],
+      ['VALOR DO ICMS', t.valorIcms],
+      ['BASE DE CÁLCULO DO ICMS ST', t.bcIcmsSt],
+      ['VALOR DO ICMS ST', t.valorIcmsSt],
+      ['VALOR DO IPI', t.valorIpi]
+    ]);
+    y = this.valores(
+      doc,
+      y,
+      this.aplicaveis([
+        ['VALOR DO FCP', t.valorFcp],
+        ['VALOR DO FCP RETIDO POR ST', t.valorFcpSt],
+        ['VALOR DO DIFAL NA UF DE DESTINO', t.valorDifalDestino],
+        ['VALOR DO FCP NA UF DE DESTINO', t.valorFcpDestino],
+        ['VALOR DO IMPOSTO DE IMPORTAÇÃO', t.valorImportacao]
+      ])
+    );
+    y = this.valores(
+      doc,
+      y,
+      this.aplicaveis([
+        ['BC DO ICMS MONOFÁSICO', t.bcIcmsMono],
+        ['VALOR DO ICMS MONOFÁSICO', t.valorIcmsMono],
+        ['BC DO ICMS MONOFÁSICO POR RETENÇÃO', t.bcIcmsMonoReten],
+        ['VALOR DO ICMS MONOFÁSICO POR RETENÇÃO', t.valorIcmsMonoReten]
+      ])
+    );
+
+    y = this.comEspaco(doc, d, y, 11 + RH * 2);
+    y = this.titulo(doc, 'TOTAL DO IBS / CBS / IS', y + 2);
+    y = this.valores(doc, y, [
+      ['VALOR DA CBS', t.ibsCbs?.valorCbs],
+      ['VALOR DO IBS UF', t.ibsCbs?.valorIbsUf],
+      ['VALOR DO IBS MUNICÍPIO', t.ibsCbs?.valorIbsMun],
+      ['VALOR DO IMPOSTO SELETIVO', t.valorIs]
+    ]);
+    y = this.valores(
+      doc,
+      y,
+      this.aplicaveis([
+        ['VALOR DO IBS MONOFÁSICO', t.ibsCbs?.valorIbsMono],
+        ['VALOR DA CBS MONOFÁSICA', t.ibsCbs?.valorCbsMono],
+        ['VALOR DO IBS MONOFÁSICO POR RETENÇÃO', t.ibsCbs?.valorIbsMonoReten],
+        ['VALOR DA CBS MONOFÁSICA POR RETENÇÃO', t.ibsCbs?.valorCbsMonoReten]
+      ])
+    );
+
+    if (!t.issqn) return y;
+    y = this.comEspaco(doc, d, y, 11 + RH);
+    y = this.titulo(doc, 'CÁLCULO DO ISSQN', y + 2);
+    this.campos(doc, y, RH, [
+      { rotulo: 'INSCRIÇÃO MUNICIPAL', valor: d.emitente.im, largura: 0.25 },
+      this.valor('VALOR TOTAL DOS SERVIÇOS', t.issqn.valorServicos, 0.25),
+      this.valor('BASE DE CÁLCULO DO ISSQN', t.issqn.baseCalculo, 0.25),
+      this.valor('VALOR DO ISSQN', t.issqn.valor, 0.25)
+    ]);
     return y + RH;
   }
 
   // === TRANSPORTADOR ===
   private transportador(doc: PdfDoc, d: DanfeData, y: number): number {
-    this.sectionTitle(doc, 'TRANSPORTADOR / VOLUMES TRANSPORTADOS', y);
-    y += 10;
     const t = d.transporte;
+    const frete = FRETE[t.modalidade] ?? t.freteTexto;
+    y = this.comEspaco(doc, d, y, 11 + RH * 3);
+    y = this.titulo(doc, 'TRANSPORTADOR / VOLUMES TRANSPORTADOS', y + 2);
 
-    // Linha 1
-    const r1 = [W * 0.30, W * 0.15, W * 0.12, W * 0.15, W * 0.08, W * 0.20];
-    let x = M;
-    this.box(doc, x, y, r1[0], RH);
-    this.label(doc, 'NOME / RAZAO SOCIAL', x + P, y + P);
-    this.val(doc, t.nome ?? '', x + P, y + 12, r1[0] - P * 2);
-    x += r1[0];
+    const temDados = [
+      t.nome,
+      t.cnpjCpf,
+      t.placa,
+      t.codigoAntt,
+      t.quantidade,
+      t.especie,
+      t.pesoBruto
+    ]
+      .concat(t.pesoLiquido, t.marca, t.numeracao)
+      .some(Boolean);
+    // NT, 4.4: sem dados de transporte, só a modalidade do frete.
+    if (!temDados) {
+      this.campos(doc, y, RH, [{ rotulo: 'FRETE POR CONTA', valor: frete, largura: 1 }]);
+      return y + RH;
+    }
 
-    this.box(doc, x, y, r1[1], RH);
-    this.label(doc, 'FRETE', x + P, y + P);
-    doc.fontSize(FS).font('Helvetica-Bold').fillColor('#000000');
-    doc.text(t.freteTexto, x + P, y + 12, { width: r1[1] - P * 2, lineBreak: false });
-    x += r1[1];
-
-    this.box(doc, x, y, r1[2], RH);
-    this.label(doc, 'CODIGO ANTT', x + P, y + P);
-    this.val(doc, t.codigoAntt ?? '', x + P, y + 12);
-    x += r1[2];
-
-    this.box(doc, x, y, r1[3], RH);
-    this.label(doc, 'PLACA DO VEICULO', x + P, y + P);
-    this.val(doc, t.placa ?? '', x + P, y + 12);
-    x += r1[3];
-
-    this.box(doc, x, y, r1[4], RH);
-    this.label(doc, 'UF', x + P, y + P);
-    this.val(doc, t.ufVeiculo ?? '', x + P, y + 12);
-    x += r1[4];
-
-    this.box(doc, x, y, r1[5], RH);
-    this.label(doc, 'CNPJ / CPF', x + P, y + P);
-    this.val(doc, t.cnpjCpf ? this.fmtDoc(t.cnpjCpf) : '', x + P, y + 12);
+    this.campos(doc, y, RH, [
+      { rotulo: 'RAZÃO SOCIAL', valor: t.nome, largura: 0.34 },
+      { rotulo: 'FRETE POR CONTA', valor: frete, largura: 0.18 },
+      { rotulo: 'CÓDIGO ANTT', valor: t.codigoAntt, largura: 0.12 },
+      { rotulo: 'PLACA DO VEÍCULO', valor: t.placa, largura: 0.12 },
+      { rotulo: 'UF', valor: t.ufVeiculo, largura: 0.05 },
+      { rotulo: 'CNPJ / CPF', valor: t.cnpjCpf ? this.doc(t.cnpjCpf) : undefined, largura: 0.19 }
+    ]);
     y += RH;
-
-    // Linha 2
-    const r2 = [W * 0.45, W * 0.27, W * 0.08, W * 0.20];
-    x = M;
-    this.box(doc, x, y, r2[0], RH);
-    this.label(doc, 'ENDERECO', x + P, y + P);
-    this.val(doc, t.endereco ?? '', x + P, y + 12, r2[0] - P * 2);
-    x += r2[0];
-
-    this.box(doc, x, y, r2[1], RH);
-    this.label(doc, 'MUNICIPIO', x + P, y + P);
-    this.val(doc, t.cidade ?? '', x + P, y + 12);
-    x += r2[1];
-
-    this.box(doc, x, y, r2[2], RH);
-    this.label(doc, 'UF', x + P, y + P);
-    this.val(doc, t.uf ?? '', x + P, y + 12);
-    x += r2[2];
-
-    this.box(doc, x, y, r2[3], RH);
-    this.label(doc, 'INSCRICAO ESTADUAL', x + P, y + P);
-    this.val(doc, t.ie ?? '', x + P, y + 12);
+    this.campos(doc, y, RH, [
+      { rotulo: 'ENDEREÇO', valor: t.endereco, largura: 0.46 },
+      { rotulo: 'MUNICÍPIO', valor: t.cidade, largura: 0.3 },
+      { rotulo: 'UF', valor: t.uf, largura: 0.05 },
+      { rotulo: 'INSCRIÇÃO ESTADUAL', valor: t.ie, largura: 0.19 }
+    ]);
     y += RH;
-
-    // Linha 3 - Volumes
-    const r3 = [W * 0.12, W * 0.18, W * 0.18, W * 0.12, W * 0.20, W * 0.20];
-    x = M;
-    this.box(doc, x, y, r3[0], RH);
-    this.label(doc, 'QUANTIDADE', x + P, y + P);
-    this.val(doc, t.quantidade ?? '', x + P, y + 12);
-    x += r3[0];
-
-    this.box(doc, x, y, r3[1], RH);
-    this.label(doc, 'ESPECIE', x + P, y + P);
-    this.val(doc, t.especie ?? '', x + P, y + 12);
-    x += r3[1];
-
-    this.box(doc, x, y, r3[2], RH);
-    this.label(doc, 'MARCA', x + P, y + P);
-    this.val(doc, t.marca ?? '', x + P, y + 12);
-    x += r3[2];
-
-    this.box(doc, x, y, r3[3], RH);
-    this.label(doc, 'NUMERACAO', x + P, y + P);
-    this.val(doc, t.numeracao ?? '', x + P, y + 12);
-    x += r3[3];
-
-    this.box(doc, x, y, r3[4], RH);
-    this.label(doc, 'PESO BRUTO', x + P, y + P);
-    this.val(doc, t.pesoBruto ?? '', x + P, y + 12);
-    x += r3[4];
-
-    this.box(doc, x, y, r3[5], RH);
-    this.label(doc, 'PESO LIQUIDO', x + P, y + P);
-    this.val(doc, t.pesoLiquido ?? '', x + P, y + 12);
-
-    return y + RH;
+    // Uma linha por volume; dado sem a lista (espelho) usa os campos soltos.
+    for (const v of t.volumes?.length ? t.volumes : [t]) {
+      y = this.comEspaco(doc, d, y, RH);
+      this.campos(doc, y, RH, [
+        { rotulo: 'QUANTIDADE', valor: v.quantidade, largura: 0.12 },
+        { rotulo: 'ESPÉCIE', valor: v.especie, largura: 0.18 },
+        { rotulo: 'MARCA', valor: v.marca, largura: 0.18 },
+        { rotulo: 'NUMERAÇÃO', valor: v.numeracao, largura: 0.16 },
+        { rotulo: 'PESO BRUTO', valor: v.pesoBruto, largura: 0.18 },
+        { rotulo: 'PESO LÍQUIDO', valor: v.pesoLiquido, largura: 0.18 }
+      ]);
+      y += RH;
+    }
+    return y;
   }
 
   // === PRODUTOS ===
   private produtos(doc: PdfDoc, d: DanfeData, y: number): number {
-    this.sectionTitle(doc, 'DADOS DOS PRODUTOS / SERVICOS', y);
-    y += 10;
-
-    const cols = [
-      { label: 'CODIGO\nPRODUTO', width: 42 },
-      { label: 'DESCRICAO DO PRODUTO / SERVICO', width: 130 },
-      { label: 'NCM/SH', width: 38 },
-      { label: 'O/CSOSN', width: 32 },
-      { label: 'CFOP', width: 25 },
-      { label: 'UN', width: 20 },
-      { label: 'QUANT', width: 40 },
-      { label: 'VALOR\nUNIT', width: 38 },
-      { label: 'VALOR\nTOTAL', width: 38 },
-      { label: 'VALOR\nDESC', width: 32 },
-      { label: 'B.CALC\nICMS', width: 36 },
-      { label: 'VALOR\nICMS', width: 32 },
-      { label: 'VALOR\nIPI', width: 32 },
-      { label: 'ALIQ.\nICMS', width: 28 },
-      { label: 'ALIQ.\nIPI', width: 26 }
-    ];
-
-    const totalW = cols.reduce((s, c) => s + c.width, 0);
-    const scale = W / totalW;
-    for (const c of cols) c.width *= scale;
-
-    // Header
-    const hh = 18;
-    this.box(doc, M, y, W, hh);
-    doc.fontSize(FS).font('Helvetica-Bold').fillColor('#000000');
-    let cx = M;
-    for (const c of cols) {
-      doc.text(c.label, cx + 1, y + 2, { width: c.width - 2, align: 'center' });
-      cx += c.width;
-    }
-    y += hh;
-
-    // Rows
-    doc.font('Helvetica').fontSize(FS);
-    for (const prod of d.produtos) {
-      if (y + LH > PH - M - 80) {
-        doc.addPage();
-        y = M;
+    const cabecalho = (topo: number): number => {
+      const yt = this.titulo(doc, 'DADOS DOS PRODUTOS / SERVIÇOS', topo);
+      const h = 11;
+      this.box(doc, M, yt, W, h);
+      doc.fontSize(FR).font(B).fillColor(PRETO);
+      let x = M;
+      for (const c of COLUNAS) {
+        doc.text(c.titulo, x + 1, yt + 3, { width: c.w - 2, align: 'center', lineBreak: false });
+        x += c.w;
       }
+      this.divisorias(doc, yt, h);
+      return yt + h;
+    };
 
-      this.box(doc, M, y, W, LH);
-      cx = M;
-      const vals = [
-        prod.codigo,
-        this.trunc(prod.descricao, cols[1].width - 4, FS),
-        prod.ncm,
-        prod.origemCsosn,
-        prod.cfop,
-        prod.unidade,
-        this.fmtNum(prod.quantidade, 4),
-        this.fmtNum(prod.valorUnitario, 2),
-        this.fmtNum(prod.valorTotal, 2),
-        this.fmtNum(prod.valorDesconto, 2),
-        this.fmtNum(prod.bcIcms, 2),
-        this.fmtNum(prod.valorIcms, 2),
-        this.fmtNum(prod.valorIpi, 2),
-        this.fmtNum(prod.aliqIcms, 2),
-        this.fmtNum(prod.aliqIpi, 2)
-      ];
-
-      for (let i = 0; i < cols.length; i++) {
-        const align = i <= 1 ? 'left' : 'right';
-        doc.text(vals[i], cx + 2, y + 2, {
-          width: cols[i].width - 4, align, lineBreak: false, ellipsis: true, height: LH - 2
-        });
-        cx += cols[i].width;
-      }
-      y += LH;
+    const linhas = d.produtos.map((prod) => this.medirItem(doc, prod));
+    y += 2;
+    if (linhas.length > 0 && y + 21 + linhas[0].altura > FUNDO) y = this.novaFolha(doc, d);
+    y = cabecalho(y);
+    for (const linha of linhas) {
+      if (y + linha.altura > FUNDO) y = cabecalho(this.novaFolha(doc, d));
+      this.desenharItem(doc, linha, y);
+      y += linha.altura;
     }
-
     return y;
   }
 
-  // === DADOS ADICIONAIS ===
-  private dadosAdicionais(doc: PdfDoc, d: DanfeData, y: number): void {
-    this.sectionTitle(doc, 'DADOS ADICIONAIS', y);
-    y += 10;
+  private medirItem(doc: PdfDoc, prod: DanfeProduto): ItemMedido {
+    const ident = [
+      `[Cód. ${prod.codigo}]`,
+      prod.ncm ? `[NCM ${prod.ncm}]` : '',
+      prod.ibsCbs?.classificacao ? `[cClassTrib ${prod.ibsCbs.classificacao}]` : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
 
-    const h = 55;
-    const c1 = W * 0.60, c2 = W * 0.40;
+    const bases: LinhaTributo[] = [];
+    const aliquotas: LinhaTributo[] = [];
+    const valores: LinhaTributo[] = [];
+    const somar = (alvo: LinhaTributo[], rotulo: string, v?: string, pct = false): void => {
+      if (v !== undefined) alvo.push([rotulo, pct ? `${this.num(v, 2, 4)}%` : this.num(v)]);
+    };
+    // Grupo sem valor no item (isento, CSOSN sem destaque, sem IPI) não imprime.
+    if (this.positivo(prod.bcIcms) || this.positivo(prod.valorIcms)) {
+      somar(bases, 'ICMS', prod.bcIcms);
+      somar(aliquotas, 'ICMS', prod.aliqIcms, true);
+      somar(valores, 'ICMS', prod.valorIcms);
+    }
+    const r = prod.ibsCbs;
+    somar(bases, 'IBS/CBS', r?.baseCalculo);
+    somar(aliquotas, 'IBS UF', r?.aliqIbsUf, true);
+    somar(aliquotas, 'IBS MUN', r?.aliqIbsMun, true);
+    somar(aliquotas, 'CBS', r?.aliqCbs, true);
+    somar(valores, 'IBS UF', r?.valorIbsUf);
+    somar(valores, 'IBS MUN', r?.valorIbsMun);
+    somar(valores, 'CBS', r?.valorCbs);
+    const is = prod.impostoSeletivo;
+    somar(bases, 'IS', is?.baseCalculo);
+    somar(aliquotas, 'IS', is?.aliquota, true);
+    somar(valores, 'IS', is?.valor);
+    if (this.positivo(prod.valorIpi)) {
+      somar(bases, 'IPI', prod.bcIpi);
+      if (this.positivo(prod.aliqIpi)) somar(aliquotas, 'IPI', prod.aliqIpi, true);
+      somar(valores, 'IPI', prod.valorIpi);
+    }
 
-    this.box(doc, M, y, c1, h);
-    this.label(doc, 'INFORMACOES COMPLEMENTARES', M + P, y + P);
-    doc.fontSize(FS).font('Helvetica');
-    doc.text(d.informacoesComplementares ?? '', M + P, y + 12, { width: c1 - P * 2, height: h - 14 });
-
-    this.box(doc, M + c1, y, c2, h);
-    this.label(doc, 'RESERVADO AO FISCO', M + c1 + P, y + P);
-    doc.fontSize(FS).font('Helvetica');
-    doc.text(d.informacoesFisco ?? '', M + c1 + P, y + 12, { width: c2 - P * 2, height: h - 14 });
+    const largura = { width: COLUNAS[0].w - P * 2 };
+    doc.fontSize(F).font(B);
+    const hDescricao = doc.heightOfString(prod.descricao, largura);
+    doc.fontSize(FS).font(N);
+    const hAdicional = prod.informacoesAdicionais
+      ? doc.heightOfString(prod.informacoesAdicionais, largura) + 1
+      : 0;
+    const hIdent = doc.heightOfString(ident, largura);
+    const maisLinhas = Math.max(bases.length, aliquotas.length, valores.length, 2);
+    return {
+      prod,
+      ident,
+      bases,
+      aliquotas,
+      valores,
+      hDescricao,
+      hAdicional,
+      altura: Math.max(hDescricao + hAdicional + hIdent + 1, maisLinhas * 7) + P * 2
+    };
   }
 
-  // === BARCODE ===
-  private renderBarcode(doc: PdfDoc, chave: string, x: number, y: number, maxW: number, h: number): void {
+  private desenharItem(doc: PdfDoc, item: ItemMedido, y: number): void {
+    const { prod } = item;
+    this.box(doc, M, y, W, item.altura);
+    this.divisorias(doc, y, item.altura);
+    const topo = y + P;
+    const xs = COLUNAS.map((_, i) => M + COLUNAS.slice(0, i).reduce((s, c) => s + c.w, 0));
+    const largura = { width: COLUNAS[0].w - P * 2 };
+
+    doc.fontSize(F).font(B).fillColor(PRETO);
+    doc.text(prod.descricao, xs[0] + P, topo, largura);
+    doc.fontSize(FS).font(N);
+    if (prod.informacoesAdicionais) {
+      doc.text(prod.informacoesAdicionais, xs[0] + P, topo + item.hDescricao + 1, largura);
+    }
+    doc.text(item.ident, xs[0] + P, topo + item.hDescricao + item.hAdicional + 1, largura);
+
+    const st = prod.situacaoTributaria;
+    if (st) this.celula(doc, `${st.rotulo} ${st.codigo}`, 1, xs, topo, 'left');
+    this.celula(doc, `CFOP ${prod.cfop}`, 1, xs, topo + 8, 'left');
+    this.celula(doc, this.num(prod.quantidade, 0, 4), 2, xs, topo, 'right');
+    this.celula(doc, prod.unidade, 2, xs, topo + 8, 'right');
+    this.celula(doc, this.num(prod.valorUnitario, 2, 10), 3, xs, topo, 'right');
+    this.celula(doc, this.num(prod.valorTotal), 4, xs, topo, 'right');
+    if (this.positivo(prod.valorDesconto)) {
+      this.celula(doc, `desc. ${this.num(prod.valorDesconto)}`, 4, xs, topo + 8, 'right');
+    }
+    this.tributos(doc, item.bases, 5, xs, topo);
+    this.tributos(doc, item.aliquotas, 6, xs, topo);
+    this.tributos(doc, item.valores, 7, xs, topo);
+  }
+
+  private celula(
+    doc: PdfDoc,
+    texto: string,
+    col: number,
+    xs: readonly number[],
+    y: number,
+    align: 'left' | 'right'
+  ): void {
+    const w = COLUNAS[col].w - 4;
+    const cabe = this.caber(doc, texto, w, FS, N);
+    doc.text(cabe, xs[col] + 2, y, { width: w, align, lineBreak: false });
+  }
+
+  private tributos(
+    doc: PdfDoc,
+    linhas: readonly LinhaTributo[],
+    col: number,
+    xs: readonly number[],
+    y: number
+  ): void {
+    const w = COLUNAS[col].w - 4;
+    linhas.forEach(([rotulo, valor], i) => {
+      doc.fontSize(FS).font(N).fillColor(LC);
+      doc.text(rotulo, xs[col] + 2, y + i * 7, { lineBreak: false });
+      const sobra = w - doc.widthOfString(rotulo) - 2;
+      doc.fillColor(PRETO);
+      const cabe = this.caber(doc, valor, sobra, FS, N);
+      doc.text(cabe, xs[col] + 2 + w - sobra, y + i * 7, {
+        width: sobra,
+        align: 'right',
+        lineBreak: false
+      });
+    });
+  }
+
+  private divisorias(doc: PdfDoc, y: number, h: number): void {
+    let x = M;
+    for (const c of COLUNAS.slice(0, -1)) {
+      x += c.w;
+      doc
+        .moveTo(x, y)
+        .lineTo(x, y + h)
+        .stroke(PRETO);
+    }
+  }
+
+  // === DADOS ADICIONAIS (a altura acompanha o texto: nada é cortado) ===
+  private dadosAdicionais(doc: PdfDoc, d: DanfeData, y: number): void {
+    const c1 = W * 0.65;
+    const c2 = W - c1;
+    const compl = d.informacoesComplementares ?? '';
+    const fisco = d.informacoesFisco ?? '';
+    doc.fontSize(FS).font(N);
+    const h = Math.max(
+      55,
+      doc.heightOfString(compl, { width: c1 - P * 2 }) + 16,
+      doc.heightOfString(fisco, { width: c2 - P * 2 }) + 16
+    );
+    y += 2;
+    if (y + 10 + h > FUNDO) y = this.novaFolha(doc, d);
+    y = this.titulo(doc, 'DADOS ADICIONAIS', y);
+    this.box(doc, M, y, c1, h);
+    this.rotulo(doc, 'INFORMAÇÕES COMPLEMENTARES', M + P, y + P);
+    this.box(doc, M + c1, y, c2, h);
+    this.rotulo(doc, 'RESERVADO AO FISCO', M + c1 + P, y + P);
+    doc.fontSize(FS).font(N).fillColor(PRETO);
+    doc.text(compl, M + P, y + 12, { width: c1 - P * 2 });
+    doc.text(fisco, M + c1 + P, y + 12, { width: c2 - P * 2 });
+  }
+
+  // === CODIGO DE BARRAS ===
+  private codigoDeBarras(
+    doc: PdfDoc,
+    chave: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number
+  ): void {
     try {
-      const bars = encodeCode128C(chave);
-      const totalW = getBarcodeWidth(bars);
-      const s = maxW / totalW;
-      for (const bar of bars) {
-        if (bar.isBar) doc.rect(x + bar.x * s, y, bar.width * s, h).fill('black');
+      const barras = encodeCode128C(chave);
+      const escala = w / getBarcodeWidth(barras);
+      for (const b of barras) {
+        if (b.isBar) doc.rect(x + b.x * escala, y, b.width * escala, h).fill('black');
       }
     } catch {
-      doc.fontSize(FS).font('Helvetica');
-      doc.text('CODIGO DE BARRAS INDISPONIVEL', x, y + h / 2, { width: maxW, align: 'center' });
+      doc.fontSize(FS).font(N).fillColor(PRETO);
+      doc.text('CÓDIGO DE BARRAS INDISPONÍVEL', x, y + h / 2, { width: w, align: 'center' });
     }
   }
 
-  // === HELPERS ===
+  // === AUXILIARES DE DESENHO ===
   private box(doc: PdfDoc, x: number, y: number, w: number, h: number): void {
-    doc.lineWidth(0.5).rect(x, y, w, h).stroke('#000000');
+    doc.lineWidth(0.5).rect(x, y, w, h).stroke(PRETO);
   }
 
-  private sectionTitle(doc: PdfDoc, title: string, y: number): void {
-    doc.rect(M, y, W, 10).fill('#E0E0E0');
-    doc.fontSize(FS).font('Helvetica-Bold').fillColor('#000000');
-    doc.text(title, M + P, y + 2, { width: W });
+  private titulo(doc: PdfDoc, texto: string, y: number): number {
+    doc.rect(M, y, W, 9).fill('#E0E0E0');
+    doc.fontSize(FS).font(B).fillColor(PRETO);
+    doc.text(texto, M + P, y + 2, { lineBreak: false });
+    return y + 9;
   }
 
-  private label(doc: PdfDoc, text: string, x: number, y: number): void {
-    doc.fontSize(FS).font('Helvetica').fillColor(LC);
-    doc.text(text, x, y, { lineBreak: false });
-    doc.fillColor('#000000');
+  private rotulo(doc: PdfDoc, texto: string, x: number, y: number, w?: number): void {
+    doc.fillColor(LC);
+    const cabe = w ? this.caber(doc, texto, w, FR, N) : texto;
+    if (!w) doc.fontSize(FR).font(N);
+    doc.text(cabe, x, y, { lineBreak: false });
+    doc.fillColor(PRETO);
   }
 
-  private val(doc: PdfDoc, text: string, x: number, y: number, w?: number, bold?: boolean): void {
-    doc.fontSize(F).font(bold ? 'Helvetica-Bold' : 'Helvetica').fillColor('#000000');
-    doc.text(text, x, y, w ? { width: w, lineBreak: false } : { lineBreak: false });
-  }
-
-  private valRight(doc: PdfDoc, text: string, x: number, y: number, w: number): void {
-    doc.fontSize(F).font('Helvetica-Bold').fillColor('#000000');
-    doc.text(text, x, y, { width: w, align: 'right' });
-  }
-
-  private fieldRow(doc: PdfDoc, fields: [string, string][], y: number, colW: number, h: number): void {
-    for (let i = 0; i < fields.length; i++) {
-      const x = M + colW * i;
-      this.box(doc, x, y, colW, h);
-      this.label(doc, fields[i][0], x + P, y + P);
-      doc.fontSize(F).font('Helvetica-Bold').fillColor('#000000');
-      doc.text(this.fmtNum(fields[i][1], 2), x + P, y + 12, { width: colW - P * 2, align: 'right' });
+  /** Uma fileira de campos rotulados. Valor ausente deixa o campo em branco. */
+  private campos(doc: PdfDoc, y: number, h: number, campos: readonly Campo[]): void {
+    let x = M;
+    for (const c of campos) {
+      const w = W * c.largura;
+      this.box(doc, x, y, w, h);
+      this.rotulo(doc, c.rotulo, x + P, y + P, w - P * 2);
+      if (c.valor) {
+        const cabe = this.caber(doc, c.valor, w - P * 2, F, c.negrito ? B : N);
+        doc.text(cabe, x + P, y + 11, {
+          width: w - P * 2,
+          align: c.direita ? 'right' : 'left',
+          lineBreak: false
+        });
+      }
+      x += w;
     }
   }
 
-  private fmtDoc(doc: string): string {
-    if (doc.length === 14) return doc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  private valor(rotulo: string, v: string | undefined, largura: number): Campo {
+    return {
+      rotulo,
+      valor: v === undefined ? undefined : this.num(v),
+      largura,
+      direita: true,
+      negrito: true
+    };
+  }
+
+  private valores(
+    doc: PdfDoc,
+    y: number,
+    campos: readonly (readonly [rotulo: string, valor: string | undefined])[]
+  ): number {
+    if (campos.length === 0) return y;
+    this.campos(
+      doc,
+      y,
+      RH,
+      campos.map(([rotulo, v]) => this.valor(rotulo, v, 1 / campos.length))
+    );
+    return y + RH;
+  }
+
+  /** NT, 4.4: só os campos condicionais que existem e se aplicam à nota. */
+  private aplicaveis(
+    campos: readonly (readonly [string, string | undefined])[]
+  ): readonly (readonly [string, string | undefined])[] {
+    return campos.filter(([, v]) => this.positivo(v));
+  }
+
+  /** Lista em colunas, em quantas fileiras precisar (nada fica de fora). */
+  private grade(
+    doc: PdfDoc,
+    d: DanfeData,
+    y: number,
+    textos: readonly string[],
+    cols: number
+  ): number {
+    const h = 11;
+    const w = W / cols;
+    for (let i = 0; i < textos.length; i += cols) {
+      if (y + h > FUNDO) y = this.novaFolha(doc, d);
+      this.box(doc, M, y, W, h);
+      textos.slice(i, i + cols).forEach((texto, j) => {
+        const cabe = this.caber(doc, texto, w - P * 2, FS, N);
+        doc.text(cabe, M + w * j + P, y + 3, { lineBreak: false });
+      });
+      y += h;
+    }
+    return y;
+  }
+
+  /**
+   * Deixa fonte e tamanho prontos para o texto caber na largura: diminui até o
+   * mínimo legível e só então abrevia com reticências.
+   */
+  private caber(doc: PdfDoc, texto: string, w: number, tamanho: number, fonte: string): string {
+    doc.font(fonte);
+    for (let t = tamanho; t >= 4.5; t -= 0.5) {
+      doc.fontSize(t);
+      if (doc.widthOfString(texto) <= w) return texto;
+    }
+    let corte = texto;
+    while (corte.length > 1 && doc.widthOfString(`${corte}…`) > w) corte = corte.slice(0, -1);
+    return `${corte.trimEnd()}…`;
+  }
+
+  // === FORMATOS ===
+  private positivo(v: string | undefined): boolean {
+    return v !== undefined && parseFloat(v) > 0;
+  }
+
+  private endereco(e: { readonly endereco: string; readonly complemento?: string }): string {
+    return e.complemento ? `${e.endereco} - ${e.complemento}` : e.endereco;
+  }
+
+  private numero(d: DanfeData): string {
+    return d.numero.padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3');
+  }
+
+  private doc(doc: string): string {
+    if (doc.length === 14) return doc.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5');
     if (doc.length === 11) return doc.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
     return doc;
   }
 
-  private fmtCep(cep: string): string {
-    if (cep.length === 8) return cep.replace(/^(\d{5})(\d{3})$/, '$1-$2');
-    return cep;
+  private cep(cep: string): string {
+    return cep.replace(/^(\d{5})(\d{3})$/, '$1-$2');
   }
 
-  private fmtNum(value: string, decimals: number): string {
+  private fone(fone: string): string {
+    return fone.replace(/^(\d{2})(\d{4,5})(\d{4})$/, '($1) $2-$3');
+  }
+
+  private num(value: string, min = 2, max = min): string {
     const num = parseFloat(value);
     if (isNaN(num)) return value;
-    return num.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-  }
-
-  private trunc(text: string, maxW: number, fontSize: number): string {
-    const maxChars = Math.floor(maxW / (fontSize * 0.48));
-    if (text.length <= maxChars) return text;
-    return text.slice(0, maxChars - 3) + '...';
+    return num.toLocaleString('pt-BR', { minimumFractionDigits: min, maximumFractionDigits: max });
   }
 }
 
-function numFmt(n: string): string {
-  return n.padStart(9, '0').replace(/(\d{3})(\d{3})(\d{3})/, '$1.$2.$3');
-}
+type ItemMedido = {
+  readonly prod: DanfeProduto;
+  readonly ident: string;
+  readonly bases: readonly LinhaTributo[];
+  readonly aliquotas: readonly LinhaTributo[];
+  readonly valores: readonly LinhaTributo[];
+  readonly hDescricao: number;
+  readonly hAdicional: number;
+  readonly altura: number;
+};

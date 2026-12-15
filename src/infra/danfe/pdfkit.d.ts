@@ -11,6 +11,8 @@ declare module 'pdfkit' {
     strokeColor(color: string): this;
     lineWidth(width: number): this;
     text(text: string, x: number, y: number, options?: Record<string, unknown>): this;
+    widthOfString(text: string): number;
+    heightOfString(text: string, options?: Record<string, unknown>): number;
     rect(x: number, y: number, w: number, h: number): this;
     stroke(color?: string): this;
     fill(color?: string): this;
