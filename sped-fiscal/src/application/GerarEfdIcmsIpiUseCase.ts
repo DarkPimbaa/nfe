@@ -80,6 +80,7 @@ export class GerarEfdIcmsIpiUseCase {
         respostas: entrada.respostas1010,
         recebimentos: entrada.recebimentosEletronicos,
         notasComPagamentoEletronico: this.notasComPagamentoEletronico(documentos, dataFinal),
+        dataInicial,
         dataFinal
       },
       participantes,

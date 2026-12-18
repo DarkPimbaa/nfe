@@ -78,11 +78,34 @@ export class CadastroDeParticipantes {
    * Registra uma instituicao de pagamento (1601). Se o CNPJ ja e participante
    * por documento fiscal, reaproveita o codigo sem alterar o cadastro.
    */
-  registrarInstituicao(dados: DadosDoParticipante, data: string): string {
+  registrarInstituicao(
+    dados: DadosDoParticipante,
+    data: string,
+    alteracoes: ReadonlyArray<{
+      readonly data: string;
+      readonly anterior: DadosDoParticipante;
+    }> = []
+  ): string {
     const documento = semMascara(dados.documento);
     const existente = [...this.porCodigo.values()].find((p) => p.documento === documento);
     if (existente) return existente.codigo;
-    return this.registrar(dados, data);
+    if (alteracoes.length === 0) return this.registrar(dados, data);
+    // Cada alteracao traz o cadastro de ANTES dela: o de depois e o anterior da
+    // seguinte (ou o do fim do periodo). O primeiro estado nao tem data (nunca
+    // vira 0175). Varias alteracoes no mesmo dia viram uma so: vale o ultimo
+    // estado do dia contra o de antes do dia.
+    const estados: Array<{ data: string; dados: DadosDoParticipante }> = [
+      { data: '', dados: alteracoes[0].anterior }
+    ];
+    alteracoes.forEach((alteracao, i) => {
+      const depois = i + 1 < alteracoes.length ? alteracoes[i + 1].anterior : dados;
+      const ultimo = estados[estados.length - 1];
+      if (estados.length > 1 && ultimo.data === alteracao.data) ultimo.dados = depois;
+      else estados.push({ data: alteracao.data, dados: depois });
+    });
+    let codigo = '';
+    for (const estado of estados) codigo = this.registrar(estado.dados, estado.data);
+    return codigo;
   }
 
   registros(): Registro[] {

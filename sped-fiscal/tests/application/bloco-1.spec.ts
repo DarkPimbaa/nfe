@@ -194,4 +194,145 @@ describe('Bloco 1', () => {
     );
     assert.deepEqual(codigos(repetido), ['RECEBIMENTO_ELETRONICO_REPETIDO']);
   });
+
+  it('instituicao alterada no periodo: 0150 com o cadastro do fim e 0175 com o anterior', () => {
+    const atual = ADQUIRENTE.instituicao;
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        recebimentosEletronicos: [
+          {
+            ...ADQUIRENTE,
+            instituicao: {
+              ...atual,
+              alteracoes: [
+                {
+                  data: '2027-01-10',
+                  anterior: { ...atual, nome: 'ADQUIRENTE ANTIGA SA', logradouro: 'RUA VELHA' }
+                },
+                { data: '2027-01-20', anterior: { ...atual, logradouro: 'RUA VELHA' } }
+              ]
+            }
+          }
+        ]
+      })
+    );
+    assert.notEqual(r.arquivo, null);
+    assert.deepEqual(textoDe(r, '0150'), [
+      '|0150|55666777000105|ADQUIRENTE FICTICIA SA|1058|55666777000105|||2704302||' +
+        'AVENIDA DAS MAQUININHAS|10||CENTRO|'
+    ]);
+    assert.deepEqual(textoDe(r, '0175'), [
+      '|0175|10012027|03|ADQUIRENTE ANTIGA SA|',
+      '|0175|20012027|10|RUA VELHA|'
+    ]);
+  });
+
+  it('duas alteracoes do mesmo campo no mesmo dia viram um 0175 so', () => {
+    const atual = ADQUIRENTE.instituicao;
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        recebimentosEletronicos: [
+          {
+            ...ADQUIRENTE,
+            instituicao: {
+              ...atual,
+              alteracoes: [
+                { data: '2027-01-15', anterior: { ...atual, nome: 'NOME A' } },
+                { data: '2027-01-15', anterior: { ...atual, nome: 'NOME B' } }
+              ]
+            }
+          }
+        ]
+      })
+    );
+    assert.deepEqual(textoDe(r, '0175'), ['|0175|15012027|03|NOME A|']);
+  });
+
+  it('alteracao no 1o dia do periodo sai com DT_ALT do 1o dia', () => {
+    const atual = ADQUIRENTE.instituicao;
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        recebimentosEletronicos: [
+          {
+            ...ADQUIRENTE,
+            instituicao: {
+              ...atual,
+              alteracoes: [{ data: '2027-01-01', anterior: { ...atual, nome: 'NOME DE DEZEMBRO' } }]
+            }
+          }
+        ]
+      })
+    );
+    assert.notEqual(r.arquivo, null);
+    assert.deepEqual(textoDe(r, '0175'), ['|0175|01012027|03|NOME DE DEZEMBRO|']);
+  });
+
+  it('alteracoes fora de ordem bloqueiam', () => {
+    const atual = ADQUIRENTE.instituicao;
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        recebimentosEletronicos: [
+          {
+            ...ADQUIRENTE,
+            instituicao: {
+              ...atual,
+              alteracoes: [
+                { data: '2027-01-20', anterior: { ...atual, nome: 'B' } },
+                { data: '2027-01-10', anterior: { ...atual, nome: 'A' } }
+              ]
+            }
+          }
+        ]
+      })
+    );
+    assert.equal(r.arquivo, null);
+    assert.deepEqual(codigos(r), ['ALTERACOES_FORA_DE_ORDEM']);
+  });
+
+  it('alteracao de instituicao fora do periodo bloqueia', () => {
+    const atual = ADQUIRENTE.instituicao;
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        recebimentosEletronicos: [
+          {
+            ...ADQUIRENTE,
+            instituicao: {
+              ...atual,
+              alteracoes: [{ data: '2027-02-01', anterior: { ...atual, nome: 'OUTRO' } }]
+            }
+          }
+        ]
+      })
+    );
+    assert.equal(r.arquivo, null);
+    assert.deepEqual(codigos(r), ['ALTERACAO_FORA_DO_PERIODO']);
+  });
+
+  it('instituicao que ja e participante por nota ignora as alteracoes do cadastro', () => {
+    const { logradouro, numero, bairro, ...semEndereco } = ADQUIRENTE.instituicao;
+    assert.equal([logradouro, numero, bairro].length, 3);
+    const r = gerar(
+      entradaBase({
+        respostas1010: COM_ELETRONICO,
+        saidas: [venda(40, [ISENTO], { dest: { ...CLIENTE, cnpj: '55666777000105' } })],
+        recebimentosEletronicos: [
+          {
+            ...ADQUIRENTE,
+            instituicao: {
+              ...semEndereco,
+              alteracoes: [{ data: '2027-01-10', anterior: { ...semEndereco, nome: 'OUTRO NOME' } }]
+            }
+          }
+        ]
+      })
+    );
+    assert.notEqual(r.arquivo, null);
+    assert.equal(textoDe(r, '0150').length, 1);
+    assert.deepEqual(textoDe(r, '0175'), []);
+  });
 });

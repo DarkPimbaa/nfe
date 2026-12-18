@@ -180,8 +180,8 @@ export const respostas1010Schema = z.object({
   restituicaoRessarcimentoComplementacao: simNao.optional()
 });
 
-export const instituicaoSchema = z.object({
-  cnpj: texto,
+/** Dados cadastrais da instituicao que vao ao 0150 (e cuja mudanca gera 0175). */
+const cadastroDaInstituicaoSchema = z.object({
   nome: texto,
   codigoMunicipio: z.string().regex(/^\d{7}$/),
   /** Obrigatorio para gerar (END do 0150): a falta volta como pendencia bloqueante. */
@@ -189,6 +189,18 @@ export const instituicaoSchema = z.object({
   numero: z.string().optional(),
   complemento: z.string().optional(),
   bairro: z.string().optional()
+});
+
+export const instituicaoSchema = cadastroDaInstituicaoSchema.extend({
+  cnpj: texto,
+  /**
+   * Alteracoes do cadastro DENTRO do periodo (registro 0175), em ordem. Os
+   * campos da instituicao sao o cadastro como estava no fim do periodo; cada
+   * alteracao traz o dia (DT_ALT) e o cadastro como estava ANTES dela.
+   * Alteracao fora do periodo bloqueia. Ignorada quando o CNPJ ja e
+   * participante por documento fiscal (vale o 0150 do documento).
+   */
+  alteracoes: z.array(z.object({ data: dataIso, anterior: cadastroDaInstituicaoSchema })).optional()
 });
 
 export const recebimentoEletronicoSchema = z.object({

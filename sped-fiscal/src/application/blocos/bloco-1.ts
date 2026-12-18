@@ -1,6 +1,6 @@
 import { Pendencias } from '@sped/application/Pendencias';
 import { FONTE_DO_END_DO_0150 } from '@sped/application/documentos/comum';
-import { CadastroDeParticipantes } from '@sped/application/participantes';
+import { CadastroDeParticipantes, DadosDoParticipante } from '@sped/application/participantes';
 import {
   InstituicaoProps,
   RecebimentoEletronicoProps,
@@ -43,8 +43,25 @@ export type DadosDoBloco1 = {
   readonly recebimentos: readonly RecebimentoEletronicoProps[];
   /** Chaves das notas de saida autorizadas com meio de pagamento eletronico no XML. */
   readonly notasComPagamentoEletronico: readonly string[];
+  readonly dataInicial: string;
   readonly dataFinal: string;
 };
+
+function participanteDaInstituicao(
+  cnpj: string,
+  dados: Omit<InstituicaoProps, 'cnpj' | 'alteracoes'>
+): DadosDoParticipante {
+  return {
+    documento: cnpj,
+    inscricaoEstadual: '',
+    nome: dados.nome,
+    codigoMunicipio: dados.codigoMunicipio,
+    logradouro: dados.logradouro ?? '',
+    numero: dados.numero ?? '',
+    complemento: dados.complemento ?? '',
+    bairro: dados.bairro ?? ''
+  };
+}
 
 function instituicao(
   dados: InstituicaoProps,
@@ -52,18 +69,49 @@ function instituicao(
   dataFinal: string
 ): string {
   return cadastro.registrarInstituicao(
-    {
-      documento: dados.cnpj,
-      inscricaoEstadual: '',
-      nome: dados.nome,
-      codigoMunicipio: dados.codigoMunicipio,
-      logradouro: dados.logradouro ?? '',
-      numero: dados.numero ?? '',
-      complemento: dados.complemento ?? '',
-      bairro: dados.bairro ?? ''
-    },
-    dataFinal
+    participanteDaInstituicao(dados.cnpj, dados),
+    dataFinal,
+    (dados.alteracoes ?? []).map((a) => ({
+      data: a.data,
+      anterior: participanteDaInstituicao(dados.cnpj, a.anterior)
+    }))
   );
+}
+
+/**
+ * O 0175 so informa alteracao dentro do periodo (Guia, 0175: DT_ALT). Fora
+ * dele, quem monta a entrada errou a janela: bloqueia em vez de inventar data.
+ */
+function alteracoesNoPeriodo(
+  dados: InstituicaoProps,
+  periodo: { readonly dataInicial: string; readonly dataFinal: string },
+  pendencias: Pendencias
+): boolean {
+  const alteracoes = dados.alteracoes ?? [];
+  // A sequencia de estados depende da ordem: fora de ordem, o 0175 sairia
+  // com o conteudo anterior errado sem ninguem perceber.
+  if (alteracoes.some((a, i) => i > 0 && a.data < alteracoes[i - 1].data)) {
+    pendencias.bloquear({
+      codigo: 'ALTERACOES_FORA_DE_ORDEM',
+      mensagem:
+        `Alteracoes do cadastro de "${dados.nome}" (CNPJ ${dados.cnpj}) fora da ordem das ` +
+        'datas: mande em ordem crescente',
+      registro: '0175',
+      referencia: dados.cnpj
+    });
+    return false;
+  }
+  const fora = alteracoes.filter((a) => a.data < periodo.dataInicial || a.data > periodo.dataFinal);
+  if (fora.length === 0) return true;
+  pendencias.bloquear({
+    codigo: 'ALTERACAO_FORA_DO_PERIODO',
+    mensagem:
+      `Alteracao do cadastro de "${dados.nome}" (CNPJ ${dados.cnpj}) em ${fora[0].data}, ` +
+      'fora do periodo do arquivo: o 0175 so informa alteracao dentro do periodo',
+    registro: '0175',
+    referencia: dados.cnpj
+  });
+  return false;
 }
 
 /**
@@ -194,7 +242,12 @@ export function montarBloco1(
         recebimento.intermediador === undefined ||
           enderecoInformado(recebimento.intermediador, 'Intermediador', cadastro, pendencias)
       ];
-      if (comEndereco.includes(false)) continue;
+      const noPeriodo = [
+        alteracoesNoPeriodo(recebimento.instituicao, dados, pendencias),
+        recebimento.intermediador === undefined ||
+          alteracoesNoPeriodo(recebimento.intermediador, dados, pendencias)
+      ];
+      if (comEndereco.includes(false) || noPeriodo.includes(false)) continue;
       const codigoIP = instituicao(recebimento.instituicao, cadastro, dados.dataFinal);
       const codigoIT = recebimento.intermediador
         ? instituicao(recebimento.intermediador, cadastro, dados.dataFinal)
