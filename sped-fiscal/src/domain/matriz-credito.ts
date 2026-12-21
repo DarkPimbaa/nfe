@@ -12,9 +12,17 @@
  * de 14/12/2026) e decisoes do dono da mesma data. Fonte do CST do declarante:
  * Guia Pratico da EFD ICMS/IPI 3.2.4, registro C170, campo 10 (p. 82).
  *
+ * Uso e consumo, ativo e bonificacao com ST (parecer do consultor fiscal de
+ * 21/12/2026): a linha sai pelo CFOP de entrada, que diz a destinacao do item
+ * (Guia, C170 campo 11), qualquer que seja o tipo da ficha. O credito e zero:
+ * LC 87/1996, art. 33, I (uso e consumo so a partir de 2033) e art. 20, par. 5
+ * (ativo em 48 parcelas, pelo CIAP, que a lib nao controla). So o CST 90 de
+ * mercadoria tributada (C170 campo 10, exemplo 1) foi confirmado no Guia; os
+ * demais CST dessas linhas NAO foram, e nao alteram o imposto.
+ *
  * Toda mudanca de linha exige nova versao.
  */
-export const VERSAO_MATRIZ_CREDITO = '2026.12.14-1';
+export const VERSAO_MATRIZ_CREDITO = '2026.12.21-1';
 
 export type LinhaDaMatriz =
   | 'REVENDA_TRIBUTADA'
@@ -24,6 +32,9 @@ export type LinhaDaMatriz =
   | 'BONIFICACAO_OU_OUTRAS_ENTRADAS'
   | 'DEVOLUCAO_DE_VENDA'
   | 'ST_LOJA_SUBSTITUIDA'
+  | 'ST_SEM_IMPOSTO_RETIDO_NO_XML'
+  | 'USO_E_CONSUMO'
+  | 'ATIVO_IMOBILIZADO'
   | 'FORA_DA_MATRIZ';
 
 export type FatosDoItemDeEntrada = {
@@ -55,12 +66,24 @@ export type DecisaoDeCredito = {
 
 const CFOP_REVENDA = ['1102', '2102'];
 const CFOP_REVENDA_COM_ST = ['1403', '2403'];
-const CFOP_BONIFICACAO_OU_OUTRAS = ['1910', '2910', '1949', '2949'];
+const CFOP_BONIFICACAO = ['1910', '2910'];
+const CFOP_BONIFICACAO_OU_OUTRAS = [...CFOP_BONIFICACAO, '1949', '2949'];
+const CFOP_USO_E_CONSUMO = ['1556', '2556', '1407', '2407'];
+const CFOP_ATIVO = ['1551', '2551', '1406', '2406'];
 const CFOP_DEVOLUCAO_DE_VENDA = ['1202', '2202'];
 
 /** O CFOP e de devolucao de venda de mercadoria de terceiros (1.202 ou 2.202)? */
 export function ehCfopDeDevolucaoDeVenda(cfop: string): boolean {
   return CFOP_DEVOLUCAO_DE_VENDA.includes(cfop);
+}
+
+/**
+ * Compra para uso, consumo ou ativo. Vinda de outro Estado, e fato gerador do
+ * diferencial de aliquota (LC 87/1996, art. 12, XV), que a lib nao calcula.
+ * Quem diz o Estado e a nota (UF do emitente), nunca a serie do CFOP.
+ */
+export function ehCompraParaUsoOuAtivo(cfop: string): boolean {
+  return [...CFOP_USO_E_CONSUMO, ...CFOP_ATIVO].includes(cfop);
 }
 
 const CST_TRIBUTADO = ['00', '20'];
@@ -76,8 +99,35 @@ const CSOSN_COM_ST = ['201', '202', '203', '500'];
  */
 export const TRIBUTACAO_DE_ENTRADA_DO_SIMPLES = '90';
 
+/** Aquisicao tributada sem direito a credito (Guia, C170 campo 10, exemplo 1). */
+export const TRIBUTACAO_DE_ENTRADA_SEM_CREDITO = '90';
+
 /** Tributacao da entrada com ICMS retido por ST (Guia, C170 campo 10, exemplo 2). */
 export const TRIBUTACAO_DE_ENTRADA_COM_ST = '60';
+
+/** O item tem ICMS retido por substituicao tributaria (CST, CSOSN ou valor)? */
+export function temSubstituicaoTributaria(
+  fatos: Pick<FatosDoItemDeEntrada, 'cst' | 'csosn' | 'vSTCentavos'>
+): boolean {
+  return (
+    fatos.vSTCentavos > 0 ||
+    (fatos.cst !== null && CST_COM_ST.includes(fatos.cst)) ||
+    (fatos.csosn !== null && CSOSN_COM_ST.includes(fatos.csosn))
+  );
+}
+
+/**
+ * CST do declarante na compra sem direito a credito: 60 com ST; 90 quando o
+ * fornecedor tributou (ou e do Simples); senao o do proprio fornecedor. null =
+ * CST que a matriz nao conhece.
+ */
+function tributacaoSemCredito(fatos: FatosDoItemDeEntrada, comST: boolean): string | null {
+  if (comST) return TRIBUTACAO_DE_ENTRADA_COM_ST;
+  if (fatos.csosn !== null) return TRIBUTACAO_DE_ENTRADA_DO_SIMPLES;
+  if (fatos.cst === null) return null;
+  if (CST_TRIBUTADO.includes(fatos.cst)) return TRIBUTACAO_DE_ENTRADA_SEM_CREDITO;
+  return CST_SEM_TRIBUTACAO.includes(fatos.cst) ? fatos.cst : null;
+}
 
 function decisao(
   linha: LinhaDaMatriz,
@@ -112,7 +162,9 @@ export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCred
     ...CFOP_REVENDA,
     ...CFOP_REVENDA_COM_ST,
     ...CFOP_BONIFICACAO_OU_OUTRAS,
-    ...CFOP_DEVOLUCAO_DE_VENDA
+    ...CFOP_DEVOLUCAO_DE_VENDA,
+    ...CFOP_USO_E_CONSUMO,
+    ...CFOP_ATIVO
   ].includes(cfopEntrada);
   if (!conhecido) {
     return fora(`CFOP de entrada ${cfopEntrada} nao esta na matriz de credito`);
@@ -121,10 +173,39 @@ export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCred
     return fora('Item sem CST e sem CSOSN no XML');
   }
 
-  const comST =
-    fatos.vSTCentavos > 0 ||
-    (cst !== null && CST_COM_ST.includes(cst)) ||
-    (csosn !== null && CSOSN_COM_ST.includes(csosn));
+  const comST = temSubstituicaoTributaria(fatos);
+  const semCredito = tributacaoSemCredito(fatos, comST);
+
+  if (CFOP_USO_E_CONSUMO.includes(cfopEntrada) && semCredito !== null) {
+    return decisao(
+      'USO_E_CONSUMO',
+      'nao_credita',
+      `Compra para uso ou consumo da loja (CFOP ${cfopEntrada}): sem credito`,
+      true,
+      semCredito
+    );
+  }
+
+  if (CFOP_ATIVO.includes(cfopEntrada) && semCredito !== null) {
+    return decisao(
+      'ATIVO_IMOBILIZADO',
+      'nao_credita',
+      `Compra de bem da loja (CFOP ${cfopEntrada}) sem credito de ICMS; se a loja tiver ` +
+        'direito, o contador lanca pelo CIAP',
+      true,
+      semCredito
+    );
+  }
+
+  if (comST && CFOP_BONIFICACAO.includes(cfopEntrada)) {
+    return decisao(
+      'BONIFICACAO_OU_OUTRAS_ENTRADAS',
+      'nao_credita',
+      `Bonificacao (CFOP ${cfopEntrada}) com substituicao tributaria: sem credito`,
+      true,
+      TRIBUTACAO_DE_ENTRADA_COM_ST
+    );
+  }
 
   if (comST) {
     const cfopDeRevenda =
@@ -145,8 +226,17 @@ export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCred
     );
   }
 
-  if (CFOP_REVENDA_COM_ST.includes(cfopEntrada)) {
-    return fora(`CFOP ${cfopEntrada} sem substituicao tributaria no XML nao esta na matriz`);
+  if (CFOP_REVENDA_COM_ST.includes(cfopEntrada) && tipoItem === '00' && semCredito !== null) {
+    // O fornecedor usou CFOP de ST e o item nao traz ST: na contradicao, nao
+    // credita (nunca reduz o imposto a pagar) e avisa.
+    return decisao(
+      'ST_SEM_IMPOSTO_RETIDO_NO_XML',
+      'nao_credita',
+      `CFOP ${cfopEntrada} de substituicao tributaria e item sem ST no XML: sem credito; ` +
+        'confira a nota do fornecedor',
+      true,
+      semCredito
+    );
   }
 
   if (CFOP_BONIFICACAO_OU_OUTRAS.includes(cfopEntrada)) {
@@ -184,6 +274,10 @@ export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCred
       true,
       TRIBUTACAO_DE_ENTRADA_DO_SIMPLES
     );
+  }
+
+  if (CFOP_REVENDA_COM_ST.includes(cfopEntrada)) {
+    return fora(`CFOP ${cfopEntrada} com CST ${cst} nao esta na matriz de credito`);
   }
 
   if (cst !== null && CST_TRIBUTADO.includes(cst)) {

@@ -190,6 +190,7 @@ function conversoes(
           'de conversao valido (maior que zero, ate 6 casas) na ficha',
         registro: '0220',
         referencia: ficha.codigo,
+        unidade: usada,
         fonte: 'Guia Pratico 3.2.4, C170 campo 06 (p. 82) e registro 0220 (p. 41-42)'
       });
       continue;
@@ -286,7 +287,8 @@ export function montarBloco0(
           `Unidade "${codigo}" usada no arquivo sem descricao: informe em "unidades" ` +
           '(registro 0190)',
         registro: '0190',
-        referencia: codigo
+        referencia: codigo,
+        unidade: codigo
       });
       continue;
     }

@@ -257,10 +257,19 @@ export const entradaEfdSchema = z.object({
   saldoCredorAnteriorCentavos: centavos,
   respostas1010: respostas1010Schema.optional(),
   /**
-   * Declaracao do periodo para abrir o Bloco D sem dados: nao houve servico
-   * de transporte ou de comunicacao tomado/prestado a escriturar.
+   * Bloco D sem dados. Duas formas:
+   * - declaracao do periodo: nao houve servico de transporte ou de
+   *   comunicacao tomado/prestado a escriturar;
+   * - decisao registrada de que o gerador nao escritura o Bloco D (o
+   *   contador lanca CT-e e comunicacao no sistema dele). Gera com D001 sem
+   *   dados e o aviso BLOCO_D_NAO_ESCRITURADO, com a fonte da decisao.
    */
-  declaracaoBlocoD: z.object({ semDocumentosNoPeriodo: z.literal(true) }).optional(),
+  declaracaoBlocoD: z
+    .union([
+      z.object({ semDocumentosNoPeriodo: z.literal(true) }),
+      z.object({ naoEscrituradoPeloGerador: z.literal(true), fonte: z.string().min(1) })
+    ])
+    .optional(),
   /** Recebimentos por instrumento eletronico, agrupados por instituicao (1601). */
   recebimentosEletronicos: z.array(recebimentoEletronicoSchema),
   inventario: inventarioSchema.optional()

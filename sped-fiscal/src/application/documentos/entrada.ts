@@ -34,14 +34,16 @@ function bloquear(
   codigo: string,
   mensagem: string,
   registro = 'C100',
-  fonte?: string
+  fonte?: string,
+  numeroItem?: number
 ): void {
   ctx.pendencias.bloquear({
     codigo,
     mensagem: `${mensagem} (entrada ${identificacao(nota)})`,
     registro,
     referencia: nota.chave,
-    fonte
+    fonte,
+    ...(numeroItem === undefined ? {} : { numeroItem })
   });
 }
 
@@ -151,7 +153,9 @@ function escriturarItem(
       nota,
       'ITEM_SEM_VINCULO',
       `Item ${item.numero} do XML tem ${vinculos.length} vinculos com item da loja (esperado 1)`,
-      'C170'
+      'C170',
+      undefined,
+      vinculos.length === 0 ? item.numero : undefined
     );
     return null;
   }

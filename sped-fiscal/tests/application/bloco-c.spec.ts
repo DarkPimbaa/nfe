@@ -325,11 +325,11 @@ describe('C100 + C170 + C190 de entrada de terceiros', () => {
     assert.match(r.avisos[0].mensagem, /Simples Nacional/);
   });
 
-  it('entrada fora da matriz bloqueia e nao devolve arquivo', () => {
+  it('compra de uso e consumo: sai com CST 90, sem base, aliquota nem credito', () => {
     const r = gerar(
       entradaBase({
         entradas: [
-          compra(1004, [
+          compra(1005, [
             {
               ...COMPRA_TRIBUTADA,
               uCom: 'UN',
@@ -342,9 +342,71 @@ describe('C100 + C170 + C190 de entrada de terceiros', () => {
         itens: [ficha('P3', { tipoItem: '07' })]
       })
     );
+    assert.deepEqual(codigos(r), []);
+    const c170 = linhasDe(r).find((l) => l.reg === 'C170');
+    assert.deepEqual(c170?.campos.slice(8, 14), ['090', '1556', '', '0,00', '0,00', '0,00']);
+    assert.equal(r.resumo.apuracao?.totalCreditosCentavos, 0);
+    // Compra interna: nao ha diferencial de aliquota a avisar.
+    assert.deepEqual(
+      r.avisos.map((a) => a.codigo),
+      ['CREDITO_NAO_APROVEITADO']
+    );
+  });
+
+  it('uso ou ativo de outro Estado: avisa o diferencial de aliquota com a lista das notas', () => {
+    const comprar = (cfopEntrada: string, fornecedor = FORNECEDOR_PE): ReturnType<typeof gerar> =>
+      gerar(
+        entradaBase({
+          entradas: [
+            compra(
+              1006,
+              [
+                {
+                  ...COMPRA_TRIBUTADA,
+                  uCom: 'UN',
+                  codigoItem: 'P3',
+                  cfopEntrada,
+                  tipoItem: '07'
+                }
+              ],
+              fornecedor
+            )
+          ],
+          itens: [ficha('P3', { tipoItem: '07' })]
+        })
+      );
+    for (const cfop of ['2556', '2551', '2407', '2406', '1556']) {
+      const r = comprar(cfop);
+      if (cfop[0] === '2') assert.deepEqual(codigos(r), [], cfop);
+      const aviso = r.avisos.find((a) => a.codigo === 'DIFERENCIAL_DE_ALIQUOTA_NAO_CALCULADO');
+      assert.ok(aviso, cfop);
+      assert.match(aviso.mensagem, /NF-e 1006, série \d+, de PE, R\$ [\d.]+,\d\d, chave \d{44}/);
+    }
+    // A UF do emitente decide: do mesmo Estado nao ha diferencial.
+    const aqui = comprar('1556', FORNECEDOR_AL);
+    assert.ok(!aqui.avisos.some((x) => x.codigo === 'DIFERENCIAL_DE_ALIQUOTA_NAO_CALCULADO'));
+  });
+
+  it('entrada fora da matriz bloqueia e nao devolve arquivo', () => {
+    const r = gerar(
+      entradaBase({
+        entradas: [
+          compra(1004, [
+            {
+              ...COMPRA_TRIBUTADA,
+              uCom: 'UN',
+              codigoItem: 'P3',
+              cfopEntrada: '1101',
+              tipoItem: '01'
+            }
+          ])
+        ],
+        itens: [ficha('P3', { tipoItem: '01' })]
+      })
+    );
     assert.equal(r.arquivo, null);
     assert.deepEqual(codigos(r), ['ITEM_FORA_DA_MATRIZ_DE_CREDITO']);
-    assert.match(r.bloqueantes[0].mensagem, /1556/);
+    assert.match(r.bloqueantes[0].mensagem, /1101/);
     assert.equal(r.resumo.versaoMatrizCredito, r.bloqueantes[0].fonte?.replace(/^.*versao /, ''));
   });
 
@@ -442,6 +504,11 @@ describe('C100 + C170 + C190 de entrada de terceiros', () => {
       })
     );
     assert.deepEqual(codigos(semVinculo), ['ITEM_SEM_VINCULO', 'ITEM_SEM_VINCULO']);
+    // So o item do XML sem vinculo nenhum vem com o numero; o vinculo sobrando nao.
+    assert.deepEqual(
+      semVinculo.bloqueantes.map((b) => b.numeroItem),
+      [undefined, 1]
+    );
 
     const divergente = gerar(entradaBase({ entradas: [doc], itens: [{ ...P1, tipoItem: '07' }] }));
     assert.deepEqual(codigos(divergente), ['TIPO_DO_ITEM_DIVERGENTE']);
@@ -970,7 +1037,7 @@ describe('devolucao de venda emitida pela propria loja (tpNF 0, CFOP 1.202/2.202
       assert.equal(r.arquivo, null);
       assert.deepEqual(codigos(r), ['ITEM_FORA_DA_MATRIZ_DE_CREDITO'], `CST ${item.cst}`);
       assert.match(r.bloqueantes[0].mensagem, /Item 1: devolucao de venda \(CFOP 1202\)/);
-      assert.match(r.bloqueantes[0].fonte ?? '', /Matriz de credito versao 2026\.12\.14-1/);
+      assert.match(r.bloqueantes[0].fonte ?? '', /Matriz de credito versao 2026\.12\.21-1/);
     }
   });
 

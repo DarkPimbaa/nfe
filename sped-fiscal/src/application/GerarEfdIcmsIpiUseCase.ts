@@ -1,7 +1,7 @@
 import { LeitorNotaFiscal } from '@sped/contracts/LeitorNotaFiscal';
 import { TabelasFiscais } from '@sped/contracts/TabelasFiscais';
 import { EntradaEfdProps, FichaDoItemProps, entradaEfdSchema } from '@sped/domain/entrada';
-import { VERSAO_MATRIZ_CREDITO } from '@sped/domain/matriz-credito';
+import { VERSAO_MATRIZ_CREDITO, ehCompraParaUsoOuAtivo } from '@sped/domain/matriz-credito';
 import { NotaFiscalLida } from '@sped/domain/nota-fiscal';
 import { Registro } from '@sped/domain/registro';
 import { ResultadoEfd, ResumoApuracao } from '@sped/domain/resultado';
@@ -72,6 +72,7 @@ export class GerarEfdIcmsIpiUseCase {
     const participantes = new CadastroDeParticipantes();
     const documentos = this.escriturarDocumentos(entrada, fichas, participantes, pendencias);
     this.avisarAntecipado(entrada, documentos, pendencias);
+    this.avisarDiferencialDeAliquota(documentos, entrada.emitente.uf, pendencias);
     this.avisarDiferencaDeTotal(documentos, pendencias);
 
     const blocoH = montarBlocoH(entrada.inventario, fichas, dataFinal, pendencias);
@@ -260,6 +261,17 @@ export class GerarEfdIcmsIpiUseCase {
           'comunicacao a escriturar (Bloco D sem dados)',
         registro: 'D001'
       });
+    } else if ('naoEscrituradoPeloGerador' in entrada.declaracaoBlocoD) {
+      pendencias.avisar({
+        codigo: 'BLOCO_D_NAO_ESCRITURADO',
+        mensagem:
+          'Bloco D (transporte e comunicacao) vai sem documentos (D001 sem dados). O sistema ' +
+          'nao escritura CT-e nem documentos de servico de comunicacao tomados ou prestados. ' +
+          'Se a loja teve algum no mes, lance no seu sistema antes de transmitir: sem isso, a ' +
+          'escrituracao fica incompleta.',
+        registro: 'D001',
+        fonte: entrada.declaracaoBlocoD.fonte
+      });
     }
   }
 
@@ -373,6 +385,52 @@ export class GerarEfdIcmsIpiUseCase {
           .join('; '),
       registro: 'E110',
       fonte: 'Decisao do dono (14/12/2026). Lei 6.474/2004 de AL nao lida pela lib'
+    });
+  }
+
+  /**
+   * Compra de outro Estado para uso, consumo ou ativo: o diferencial de aliquota
+   * nao e calculado nem lancado aqui. Omiti-lo em silencio seria imposto a menos.
+   */
+  private avisarDiferencialDeAliquota(
+    documentos: readonly DocumentoEscriturado[],
+    ufDaLoja: string,
+    pendencias: Pendencias
+  ): void {
+    const deOutroEstado = (d: DocumentoEscriturado, cfop: string): boolean =>
+      d.nota.emitente.uf ? d.nota.emitente.uf !== ufDaLoja : cfop.startsWith('2');
+    const notas = documentos
+      .filter((d) => d.operacao === 'entrada' && !d.cancelado)
+      .map((d) => ({
+        nota: d.nota,
+        linhas: d.analiticos.filter(
+          (l) => ehCompraParaUsoOuAtivo(l.cfop) && deOutroEstado(d, l.cfop)
+        )
+      }))
+      .filter((n) => n.linhas.length > 0);
+    if (notas.length === 0) return;
+    const reais = (centavos: number): string =>
+      (centavos / 100).toLocaleString('pt-BR', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    pendencias.avisar({
+      codigo: 'DIFERENCIAL_DE_ALIQUOTA_NAO_CALCULADO',
+      mensagem:
+        `Falta o diferencial de alíquota de ${notas.length} ` +
+        `${notas.length === 1 ? 'compra' : 'compras'} de outro Estado para uso ou ativo da loja: ` +
+        notas
+          .map(
+            ({ nota, linhas }) =>
+              `NF-e ${nota.numero}, série ${nota.serie}, de ${nota.emitente.uf ?? 'outro Estado'}, ` +
+              `R$ ${reais(linhas.reduce((s, l) => s + l.valorOperacaoCentavos, 0))}, chave ${nota.chave}`
+          )
+          .join('; ') +
+        '. Inclua o imposto antes de transmitir. Nas notas com substituição tributária, ' +
+        'confira se o fornecedor já recolheu. Se o saldo credor final mudar, avise a loja: ' +
+        'o SPED do mês seguinte usa o saldo deste arquivo.',
+      registro: 'E110',
+      fonte: 'LC 87/1996, art. 12, XV (LC 190/2022). Forma de recolher em AL nao lida'
     });
   }
 

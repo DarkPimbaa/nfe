@@ -53,8 +53,11 @@ export type { Registro } from './domain/registro';
 // Regras puras
 export {
   decidirCreditoDeIcms,
+  temSubstituicaoTributaria,
+  ehCompraParaUsoOuAtivo,
   VERSAO_MATRIZ_CREDITO,
   TRIBUTACAO_DE_ENTRADA_COM_ST,
+  TRIBUTACAO_DE_ENTRADA_SEM_CREDITO,
   TRIBUTACAO_DE_ENTRADA_DO_SIMPLES
 } from './domain/matriz-credito';
 export type {

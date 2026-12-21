@@ -7,6 +7,10 @@ export type Pendencia = {
   readonly registro?: string;
   /** Chave da nota, codigo do item ou outro identificador do dado de origem. */
   readonly referencia?: string;
+  /** Item do XML sem nenhum vinculo (`ITEM_SEM_VINCULO`); os outros casos vem sem ele. */
+  readonly numeroItem?: number;
+  /** Unidade de medida envolvida (`FATOR_DE_CONVERSAO_AUSENTE`, `UNIDADE_SEM_DESCRICAO`). */
+  readonly unidade?: string;
   /** Fonte da regra: o que foi lido e o que nao foi. */
   readonly fonte?: string;
 };

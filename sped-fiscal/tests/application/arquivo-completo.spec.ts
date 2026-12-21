@@ -277,7 +277,7 @@ describe('arquivo completo de exemplo (dados ficticios)', () => {
       )
     );
     assert.equal(resultado.resumo.versaoLeiaute, '021');
-    assert.equal(resultado.resumo.versaoMatrizCredito, '2026.12.14-1');
+    assert.equal(resultado.resumo.versaoMatrizCredito, '2026.12.21-1');
   });
 
   it('devolve os avisos do mes sem bloquear', () => {

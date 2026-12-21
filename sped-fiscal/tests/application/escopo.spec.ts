@@ -61,6 +61,25 @@ describe('recusa em vez de arquivo marcado', () => {
     assert.deepEqual(codigos(r), ['BLOCO_D_SEM_DECLARACAO']);
   });
 
+  it('Bloco D nao escriturado pelo gerador: gera com D001 sem dados e avisa o contador', () => {
+    const r = gerar(
+      entradaBase({
+        declaracaoBlocoD: {
+          naoEscrituradoPeloGerador: true,
+          fonte: 'Decisao do responsavel em 18/12/2026'
+        }
+      })
+    );
+    assert.notEqual(r.arquivo, null);
+    assert.deepEqual(codigos(r), []);
+    const aviso = r.avisos.find((a) => a.codigo === 'BLOCO_D_NAO_ESCRITURADO');
+    assert.ok(aviso);
+    assert.equal(aviso.registro, 'D001');
+    assert.equal(aviso.fonte, 'Decisao do responsavel em 18/12/2026');
+    assert.match(aviso.mensagem, /CT-e/);
+    assert.match(r.arquivo!.texto, /\|D001\|1\|/);
+  });
+
   it('entrada fora do contrato volta como bloqueante, sem lancar', () => {
     const quebrada = { ...entradaBase(), saldoCredorAnteriorCentavos: 10.5, finalidade: 'x' };
     const r = gerarEfdIcmsIpi(quebrada as unknown as EntradaEfdProps);
