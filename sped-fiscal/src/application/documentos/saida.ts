@@ -5,6 +5,7 @@ import { EmitenteProps } from '@sped/domain/entrada';
 import {
   VERSAO_MATRIZ_CREDITO,
   decidirCreditoDeIcms,
+  decidirEntradaDoSimples,
   ehCfopDeDevolucaoDeVenda
 } from '@sped/domain/matriz-credito';
 import { ItemDaNota, NotaFiscalLida } from '@sped/domain/nota-fiscal';
@@ -27,7 +28,18 @@ const CST_COM_ST = ['10', '30', '70'];
 
 /** C191 (Guia 3.2.4, p. 108-109): CST que admitem cada campo. */
 const CST_COM_FCP_PROPRIO = ['00', '10', '20', '51', '70', '90'];
-const CST_COM_FCP_RETIDO = ['60'];
+const CST_COM_FCP_RETIDO = ['60', '500'];
+
+/**
+ * CSOSN que o gerador escritura na saida da loja do Simples: nenhum deles tem
+ * base nem imposto no documento. O 900 pode ter e fica fora; 201, 202 e 203
+ * sao ST retida pela loja (ST_RETIDA_NA_SAIDA).
+ */
+const CSOSN_DE_SAIDA_ACEITOS = ['101', '102', '103', '300', '400', '500'];
+const CSOSN_COM_ST = ['201', '202', '203'];
+
+/** Devolucao de venda na loja do Simples: sem credito, com ou sem ST. */
+const CFOP_DEVOLUCAO_NO_SIMPLES = ['1202', '2202', '1411', '2411'];
 
 /**
  * A nota de emissao propria nao tem vinculo com a ficha do item (nao ha C170).
@@ -60,6 +72,18 @@ function bloquear(
   });
 }
 
+/** CST_ICMS da linha: CSOSN puro no Simples (Guia, C170 campo 10, p. 82); senao origem + CST. */
+function cstDaLinha(item: ItemDaNota): string {
+  const icms = item.impostos.icms;
+  return icms.csosn ?? `${icms.origem}${icms.cst ?? ''}`;
+}
+
+function ehDevolucaoAceita(ctx: ContextoDaSaida, cfop: string): boolean {
+  return ctx.emitente.crt === '1'
+    ? CFOP_DEVOLUCAO_NO_SIMPLES.includes(cfop)
+    : ehCfopDeDevolucaoDeVenda(cfop);
+}
+
 function valorDaOperacao(item: ItemDaNota): number {
   const icms = item.impostos.icms;
   return (
@@ -84,7 +108,7 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: 
   const rotulo = devolucao ? 'Devolucao de venda de emissao propria' : 'Saida';
 
   if (devolucao) {
-    const fora = nota.itens.filter((i) => !ehCfopDeDevolucaoDeVenda(i.cfop));
+    const fora = nota.itens.filter((i) => !ehDevolucaoAceita(ctx, i.cfop));
     if (nota.modelo !== '55' || fora.length > 0) {
       bloquear(
         ctx,
@@ -129,12 +153,23 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: 
       'Guia Pratico 3.2.4, C190 campo 03 (p. 107)'
     );
   }
-  if (nota.itens.some((i) => i.impostos.icms.csosn !== null)) {
+  if (ctx.emitente.crt === '1') {
+    const outroCrt = nota.regimeEmitente !== null && nota.regimeEmitente !== '1';
+    if (outroCrt || nota.itens.some((i) => i.impostos.icms.csosn === null)) {
+      bloquear(
+        ctx,
+        nota,
+        'NOTA_DE_OUTRO_REGIME',
+        `Nota emitida com CRT ${nota.regimeEmitente ?? 'ausente'}, e a loja esta como Simples ` +
+          'Nacional: o mes mistura regimes'
+      );
+    }
+  } else if (nota.itens.some((i) => i.impostos.icms.csosn !== null)) {
     bloquear(
       ctx,
       nota,
       'EMITENTE_DO_SIMPLES',
-      'Nota de emissao propria com CSOSN: Simples Nacional esta fora do escopo'
+      'Nota de emissao propria com CSOSN, e a loja esta como regime normal'
     );
   }
   // Na devolucao, a substituicao tributaria e decidida pela matriz, item a item.
@@ -147,7 +182,8 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: 
         return (
           icms.vICMSSTCentavos > 0 ||
           icms.vFCPSTCentavos > 0 ||
-          (icms.cst !== null && CST_COM_ST.includes(icms.cst))
+          (icms.cst !== null && CST_COM_ST.includes(icms.cst)) ||
+          (icms.csosn !== null && CSOSN_COM_ST.includes(icms.csosn))
         );
       }));
   if (comST) {
@@ -187,7 +223,15 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: 
   }
   // A lista de CST e da saida; na devolucao vale a matriz de credito.
   for (const item of devolucao ? [] : nota.itens) {
-    const cst = item.impostos.icms.cst;
+    const { cst, csosn } = item.impostos.icms;
+    if (csosn !== null && ![...CSOSN_DE_SAIDA_ACEITOS, ...CSOSN_COM_ST].includes(csosn)) {
+      bloquear(
+        ctx,
+        nota,
+        'CSOSN_SEM_REGRA_NA_SAIDA',
+        `Item ${item.numero} com CSOSN ${csosn}: tributacao sem regra de escrituracao nesta versao`
+      );
+    }
     if (cst === null || CST_COM_ST.includes(cst)) continue;
     if (!CST_DE_SAIDA_ACEITOS.includes(cst)) {
       bloquear(
@@ -221,7 +265,9 @@ function escriturarItemDevolvido(
   analitico: Analitico
 ): void {
   const icms = item.impostos.icms;
-  const decisao = decidirCreditoDeIcms({
+  const doSimples = ctx.emitente.crt === '1';
+  const decidir = doSimples ? decidirEntradaDoSimples : decidirCreditoDeIcms;
+  const decisao = decidir({
     cfopEntrada: item.cfop,
     tipoItem: TIPO_DO_ITEM_NA_DEVOLUCAO,
     cst: icms.cst,
@@ -230,7 +276,8 @@ function escriturarItemDevolvido(
     vSTCentavos: icms.vICMSSTCentavos + icms.vFCPSTCentavos
   });
   const tributacao = decisao.tributacaoDoDeclarante;
-  if (decisao.linha !== 'DEVOLUCAO_DE_VENDA' || tributacao === null) {
+  const esperada = doSimples ? 'DECLARANTE_DO_SIMPLES' : 'DEVOLUCAO_DE_VENDA';
+  if (decisao.linha !== esperada || tributacao === null) {
     ctx.pendencias.bloquear({
       codigo: 'ITEM_FORA_DA_MATRIZ_DE_CREDITO',
       mensagem:
@@ -243,7 +290,7 @@ function escriturarItemDevolvido(
     });
     return;
   }
-  const reducao = reducaoDoItem(nota, item, tributacao, ctx.pendencias);
+  const reducao = doSimples ? 0 : reducaoDoItem(nota, item, tributacao, ctx.pendencias);
   if (reducao === null) return;
   if (decisao.avisar) {
     ctx.pendencias.avisar({
@@ -351,7 +398,7 @@ export function escriturarSaida(
   let fcp = 0;
   for (const item of nota.itens) {
     if (devolucao) {
-      if (ehCfopDeDevolucaoDeVenda(item.cfop)) escriturarItemDevolvido(ctx, nota, item, analitico);
+      if (ehDevolucaoAceita(ctx, item.cfop)) escriturarItemDevolvido(ctx, nota, item, analitico);
       continue;
     }
     const icms = item.impostos.icms;
@@ -388,7 +435,7 @@ export function escriturarSaida(
     }
     const reducao = reducaoDoItem(nota, item, tributacao, ctx.pendencias);
     if (reducao === null) continue;
-    const linha = analitico.linha(`${icms.origem}${tributacao}`, item.cfop, aliquota);
+    const linha = analitico.linha(cstDaLinha(item), item.cfop, aliquota);
     linha.valorOperacaoCentavos += valorDaOperacao(item);
     linha.baseCentavos += icms.vBCCentavos;
     linha.reducaoCentavos += reducao;

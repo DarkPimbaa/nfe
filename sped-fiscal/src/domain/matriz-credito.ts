@@ -22,7 +22,7 @@
  *
  * Toda mudanca de linha exige nova versao.
  */
-export const VERSAO_MATRIZ_CREDITO = '2026.12.21-1';
+export const VERSAO_MATRIZ_CREDITO = '2026.12.21-2';
 
 export type LinhaDaMatriz =
   | 'REVENDA_TRIBUTADA'
@@ -35,6 +35,7 @@ export type LinhaDaMatriz =
   | 'ST_SEM_IMPOSTO_RETIDO_NO_XML'
   | 'USO_E_CONSUMO'
   | 'ATIVO_IMOBILIZADO'
+  | 'DECLARANTE_DO_SIMPLES'
   | 'FORA_DA_MATRIZ';
 
 export type FatosDoItemDeEntrada = {
@@ -121,7 +122,10 @@ export function temSubstituicaoTributaria(
  * fornecedor tributou (ou e do Simples); senao o do proprio fornecedor. null =
  * CST que a matriz nao conhece.
  */
-function tributacaoSemCredito(fatos: FatosDoItemDeEntrada, comST: boolean): string | null {
+function tributacaoSemCredito(
+  fatos: Pick<FatosDoItemDeEntrada, 'cst' | 'csosn'>,
+  comST: boolean
+): string | null {
   if (comST) return TRIBUTACAO_DE_ENTRADA_COM_ST;
   if (fatos.csosn !== null) return TRIBUTACAO_DE_ENTRADA_DO_SIMPLES;
   if (fatos.cst === null) return null;
@@ -148,6 +152,32 @@ function decisao(
 
 function fora(motivo: string): DecisaoDeCredito {
   return decisao('FORA_DA_MATRIZ', 'fora_da_matriz', motivo, false, null);
+}
+
+/**
+ * Entrada de loja optante do Simples Nacional: nunca ha credito (LC 123/2006,
+ * art. 23), qualquer que seja o CFOP ou o tipo do item. So resta dizer o CST
+ * sob o enfoque do declarante (Guia, C170 campo 10, p. 82). Nao gera aviso: a
+ * falta de credito e a regra do regime, nao um credito perdido.
+ */
+export function decidirEntradaDoSimples(
+  fatos: Pick<FatosDoItemDeEntrada, 'cfopEntrada' | 'cst' | 'csosn' | 'vSTCentavos'>
+): DecisaoDeCredito {
+  if (!/^[12]/.test(fatos.cfopEntrada)) {
+    return fora(`CFOP ${fatos.cfopEntrada}: importacao esta fora do escopo`);
+  }
+  if (fatos.cst === null && fatos.csosn === null) {
+    return fora('Item sem CST e sem CSOSN no XML');
+  }
+  const cst = tributacaoSemCredito(fatos, temSubstituicaoTributaria(fatos));
+  if (cst === null) return fora(`CST ${fatos.cst} nao esta na matriz de credito`);
+  return decisao(
+    'DECLARANTE_DO_SIMPLES',
+    'nao_credita',
+    'Loja do Simples Nacional: sem credito de ICMS',
+    false,
+    cst
+  );
 }
 
 export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCredito {

@@ -2,7 +2,7 @@ import { aliquotaAnalitica } from '@sped/application/aliquota-analitica';
 import { Pendencias } from '@sped/application/Pendencias';
 import { CadastroDeParticipantes } from '@sped/application/participantes';
 import { EmitenteProps, EntradaDeTerceirosProps, FichaDoItemProps } from '@sped/domain/entrada';
-import { decidirCreditoDeIcms } from '@sped/domain/matriz-credito';
+import { decidirCreditoDeIcms, decidirEntradaDoSimples } from '@sped/domain/matriz-credito';
 import { ItemDaNota, NotaFiscalLida } from '@sped/domain/nota-fiscal';
 import { formatarDecimal } from '@sped/shared/decimal';
 import { formatarTexto, semMascara } from '@sped/shared/formato';
@@ -186,7 +186,9 @@ function escriturarItem(
   const icms = item.impostos.icms;
   const vST = icms.vICMSSTCentavos + icms.vFCPSTCentavos;
   const vIPI = item.impostos.ipi.vIPICentavos;
-  const decisao = decidirCreditoDeIcms({
+  const doSimples = ctx.emitente.crt === '1';
+  const decidir = doSimples ? decidirEntradaDoSimples : decidirCreditoDeIcms;
+  const decisao = decidir({
     cfopEntrada: vinculo.cfopEntrada,
     tipoItem: vinculo.tipoItem,
     cst: icms.cst,
@@ -208,9 +210,10 @@ function escriturarItem(
   }
   // VL_RED_BC pela tributacao do declarante e com os valores do XML, com ou sem
   // credito (entrada sem credito: NAO CONFIRMADO em fonte). Nota do Simples traz
-  // CSOSN, que a regra nao cobre: o campo vai zerado.
+  // CSOSN, que a regra nao cobre: o campo vai zerado. Loja do Simples nao
+  // informa base nem reducao (sem credito, sem debito).
   const reducao =
-    icms.csosn === null
+    icms.csosn === null && !doSimples
       ? reducaoDoItem(nota, item, decisao.tributacaoDoDeclarante, ctx.pendencias)
       : 0;
   if (reducao === null) return null;

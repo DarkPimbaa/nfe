@@ -72,7 +72,7 @@ export class GerarEfdIcmsIpiUseCase {
     const participantes = new CadastroDeParticipantes();
     const documentos = this.escriturarDocumentos(entrada, fichas, participantes, pendencias);
     this.avisarAntecipado(entrada, documentos, pendencias);
-    this.avisarDiferencialDeAliquota(documentos, entrada.emitente.uf, pendencias);
+    this.avisarDiferencialDeAliquota(documentos, entrada.emitente, pendencias);
     this.avisarDiferencaDeTotal(documentos, pendencias);
 
     const blocoH = montarBlocoH(entrada.inventario, fichas, dataFinal, pendencias);
@@ -231,10 +231,10 @@ export class GerarEfdIcmsIpiUseCase {
         registro: '0000'
       });
     }
-    if (entrada.emitente.crt !== '3') {
+    if (!['1', '3'].includes(entrada.emitente.crt)) {
       pendencias.bloquear({
         codigo: 'REGIME_FORA_DO_ESCOPO',
-        mensagem: `CRT ${entrada.emitente.crt}: so o regime normal (CRT 3) esta no escopo`,
+        mensagem: `CRT ${entrada.emitente.crt}: so o Simples Nacional (CRT 1) e o regime normal (CRT 3) estao no escopo`,
         registro: '0000'
       });
     }
@@ -394,11 +394,11 @@ export class GerarEfdIcmsIpiUseCase {
    */
   private avisarDiferencialDeAliquota(
     documentos: readonly DocumentoEscriturado[],
-    ufDaLoja: string,
+    loja: EntradaEfdProps['emitente'],
     pendencias: Pendencias
   ): void {
     const deOutroEstado = (d: DocumentoEscriturado, cfop: string): boolean =>
-      d.nota.emitente.uf ? d.nota.emitente.uf !== ufDaLoja : cfop.startsWith('2');
+      d.nota.emitente.uf ? d.nota.emitente.uf !== loja.uf : cfop.startsWith('2');
     const notas = documentos
       .filter((d) => d.operacao === 'entrada' && !d.cancelado)
       .map((d) => ({
@@ -426,9 +426,18 @@ export class GerarEfdIcmsIpiUseCase {
               `R$ ${reais(linhas.reduce((s, l) => s + l.valorOperacaoCentavos, 0))}, chave ${nota.chave}`
           )
           .join('; ') +
-        '. Inclua o imposto antes de transmitir. Nas notas com substituição tributária, ' +
-        'confira se o fornecedor já recolheu. Se o saldo credor final mudar, avise a loja: ' +
-        'o SPED do mês seguinte usa o saldo deste arquivo.',
+        // No Simples o imposto pode ir na DeSTDA: o arquivo nao espera por ele.
+        (loja.crt === '1'
+          ? '. O imposto não está no arquivo: declare na DeSTDA ou lance no SPED (E110, E111 e ' +
+            'E116), nunca nos dois.'
+          : '. Inclua o imposto antes de transmitir.') +
+        ' Nas notas com substituição tributária, ' +
+        'confira se o fornecedor já recolheu.' +
+        // No Simples nao ha saldo credor a levar para o mes seguinte.
+        (loja.crt === '1'
+          ? ''
+          : ' Se o saldo credor final mudar, avise a loja: o SPED do mês seguinte usa o saldo ' +
+            'deste arquivo.'),
       registro: 'E110',
       fonte: 'LC 87/1996, art. 12, XV (LC 190/2022). Forma de recolher em AL nao lida'
     });

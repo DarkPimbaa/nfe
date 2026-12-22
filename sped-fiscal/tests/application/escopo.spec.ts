@@ -51,7 +51,7 @@ describe('recusa em vez de arquivo marcado', () => {
     assert.deepEqual(codigos(gerar(entradaBase({ atividade: 'industrial' }))), [
       'ATIVIDADE_FORA_DO_ESCOPO'
     ]);
-    assert.deepEqual(codigos(gerar(comEmitente({ crt: '1' }))), ['REGIME_FORA_DO_ESCOPO']);
+    assert.deepEqual(codigos(gerar(comEmitente({ crt: '4' }))), ['REGIME_FORA_DO_ESCOPO']);
     assert.deepEqual(codigos(gerar(comEmitente({ uf: 'MT' }))), ['UF_SEM_TABELA']);
   });
 

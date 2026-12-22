@@ -39,7 +39,10 @@ export const emitenteSchema = z.object({
   /** Codigo do municipio no IBGE, 7 digitos. */
   codigoMunicipio: z.string().regex(/^\d{7}$/),
   inscricaoMunicipal: z.string().optional(),
-  /** Codigo de Regime Tributario (CRT) da NF-e: 3 = regime normal. */
+  /**
+   * Codigo de Regime Tributario (CRT) da NF-e: 3 = regime normal; 1 = Simples
+   * Nacional (saida com CSOSN, sem credito nas entradas, apuracao zerada).
+   */
   crt: z.string().regex(/^\d$/),
   endereco: enderecoSchema,
   telefone: z.string().optional(),
