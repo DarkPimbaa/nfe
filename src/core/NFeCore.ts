@@ -20,7 +20,7 @@ import type { ContingenciaResult } from '@nfe/application/use-cases/GerarConting
 import { RetransmitirContingenciaUseCase } from '@nfe/application/use-cases/RetransmitirContingenciaUseCase';
 import { RetransmitirAssinadoUseCase } from '@nfe/application/use-cases/RetransmitirAssinadoUseCase';
 import { GerarDanfeUseCase } from '@nfe/application/use-cases/GerarDanfeUseCase';
-import { NFeEnvironment, TransmitResult, ConsultResult } from '@nfe/core/types';
+import { NFeEnvironment, TransmitResult, TransmitOptions, ConsultResult } from '@nfe/core/types';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { NFeProps } from '@nfe/domain/entities/NFe';
 import type { EventoResult } from '@nfe/application/use-cases/CancelaNFeUseCase';
@@ -162,8 +162,10 @@ export class NFeCore {
    *   `xmlEnviado`, `etapa`, `definitivo`, `httpStatus?`, `cStat?` e `causa` (R16).
    * Nunca retorna `{ autorizada: false }` — trate rejeição no `catch` e chame
    * `consultarProtocolo(chave)` antes de reemitir (a numeração pode ter sido consumida).
+   *
+   * `opcoes.aoAssinar` recebe a chave e o XML assinado antes do envio.
    */
-  async transmitir(nfe: NFeProps): Promise<TransmitResult> {
+  async transmitir(nfe: NFeProps, opcoes: TransmitOptions = {}): Promise<TransmitResult> {
     const ambiente = (nfe.identificacao?.ambiente ??
       (this.environment === 'production' ? 1 : 2)) as 1 | 2;
     const modelo = nfe.identificacao.modelo ?? '55';
@@ -188,7 +190,7 @@ export class NFeCore {
       cIdToken: this.cIdToken,
       csc: this.csc
     });
-    return useCase.execute(nfeComAmbiente);
+    return useCase.execute(nfeComAmbiente, opcoes);
   }
 
   /**

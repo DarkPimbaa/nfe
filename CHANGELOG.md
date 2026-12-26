@@ -9,6 +9,10 @@ e este projeto adere ao [Versionamento Semantico](https://semver.org/lang/pt-BR/
 
 ### Added
 
+- `transmitir(nfe, { aoAssinar })`: entrega `chaveAcesso` e `xmlEnviado` depois
+  de assinar e antes de enviar, para o chamador nao perder a chave se o
+  processo cair no meio do envio. Erro no `aoAssinar` impede o envio.
+
 - **(R16)** Falha de comunicacao do `transmitir` expoe a tentativa: novo
   `SefazComunicacaoError` (`@brasil-fiscal/core`, re-exportado por
   `@darkpimbaa/nfe`) com `chaveAcesso` (44 digitos, do `Id` do `infNFe`

@@ -556,6 +556,10 @@ comunicação depois de iniciado o envio lança `SefazComunicacaoError` com a ch
 XML assinado da tentativa (R16). A lib **nunca retorna `{ autorizada: false }`** —
 trate no `catch` e chame `consultarProtocolo(chave)` antes de reemitir.
 
+Para não perder a chave se o processo cair no meio do envio, guarde a tentativa antes:
+`nfe.transmitir(dados, { aoAssinar: async ({ chaveAcesso, xmlEnviado }) => { ... } })`.
+Se `aoAssinar` lançar erro, nada é enviado.
+
 | Situação | Erro | `etapa` | `definitivo` |
 |---|---|---|---|
 | Validação, build, certificado, assinatura (antes do envio) | tipo atual (`NFeError`, `CertificateError`...) — sem chave | — | — |

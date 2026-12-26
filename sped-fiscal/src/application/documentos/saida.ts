@@ -93,7 +93,10 @@ function valorDaOperacao(item: ItemDaNota): number {
     item.vOutroCentavos +
     icms.vICMSSTCentavos +
     icms.vFCPSTCentavos +
-    item.impostos.ipi.vIPICentavos -
+    item.impostos.ipi.vIPICentavos +
+    // IPI devolvido ao fornecedor: soma no vNF, entao soma aqui tambem para o
+    // VL_DOC do C100 fechar com os C190 (o Guia nao diz onde ele vai).
+    item.impostos.ipi.vIPIDevolCentavos -
     item.vDescCentavos
   );
 }

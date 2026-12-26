@@ -307,13 +307,14 @@ export function buildTotais(nfe: NFeProps): string {
 
   // O ST e o FCP da ST entram no total da nota; a desoneracao e deduzida.
   // O FCP proprio (vFCP) NAO entra: ja esta dentro do preco, como o ICMS
-  // proprio — soma-lo da rejeicao 610.
+  // proprio — soma-lo da rejeicao 610. O IPI devolvido entra (W16-10).
   const vNF =
     a.vProd -
     a.vDesc +
     a.vFrete +
     a.vSeg +
     a.vIPI +
+    a.vIPIDevol +
     a.vOutro +
     a.vST +
     a.vFCPST +

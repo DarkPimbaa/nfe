@@ -1194,3 +1194,21 @@ function textoDe0150(r: ReturnType<typeof gerar>): string {
     .map((l) => l.campos[0])
     .join(',');
 }
+
+describe('devolucao de compra ao fornecedor (tpNF 1, finNFe 4, CFOP 5.202/6.202)', () => {
+  it('soma o IPI devolvido no valor da operacao e fecha com o total da nota', () => {
+    const item: ItemDeTeste = { ...TRIBUTADO, cfop: '5202', vIPIDevol: 500 };
+    const r = gerar(
+      entradaBase({ saidas: [venda(90, [item], { finNFe: '4', dest: FORNECEDOR_AL })] })
+    );
+
+    assert.deepEqual(codigos(r), []);
+    const c100 = linhasDe(r).find((l) => l.reg === 'C100')?.campos ?? [];
+    const c190 = linhasDe(r).find((l) => l.reg === 'C190')?.campos ?? [];
+    // VL_DOC (campo 12) = VL_OPR (campo 05): 100,00 + 5,00 de IPI devolvido.
+    assert.equal(c100[10], '105,00');
+    assert.equal(c190[3], '105,00');
+    // O ICMS continua so sobre a base da nota.
+    assert.equal(c190[4], '100,00');
+  });
+});

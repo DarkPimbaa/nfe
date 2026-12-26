@@ -172,7 +172,12 @@ export function lerImpostosDoItem(detXml: string, onde = 'item'): ImpostosDoItem
   return {
     icms: lerIcms(imposto, onde),
     difal: lerDifal(imposto),
-    ipi: { cst: valor(ipi, 'CST'), vIPICentavos: centavos(ipi, 'vIPI') },
+    ipi: {
+      cst: valor(ipi, 'CST'),
+      vIPICentavos: centavos(ipi, 'vIPI'),
+      // `impostoDevol` e irmao de `imposto` no `det`, nao filho.
+      vIPIDevolCentavos: centavos(bloco(detXml, 'impostoDevol'), 'vIPIDevol')
+    },
     pis: lerContribuicao(imposto, 'PIS'),
     cofins: lerContribuicao(imposto, 'COFINS'),
     vIICentavos: centavos(bloco(imposto, 'II'), 'vII')

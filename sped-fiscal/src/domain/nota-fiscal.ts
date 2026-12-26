@@ -46,6 +46,8 @@ export type DifalDoItem = {
 export type IpiDoItem = {
   readonly cst: string | null;
   readonly vIPICentavos: number;
+  /** IPI devolvido (`impostoDevol`): fora do grupo `IPI`, mas dentro do vNF. */
+  readonly vIPIDevolCentavos: number;
 };
 
 export type ContribuicaoDoItem = {

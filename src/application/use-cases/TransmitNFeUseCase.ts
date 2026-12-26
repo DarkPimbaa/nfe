@@ -10,7 +10,7 @@ import { errosDevolucao } from '@nfe/domain/devolucao-regras';
 import { errosContingencia } from '@nfe/domain/contingencia-regras';
 import { NFeError } from '@nfe/shared/errors/NFeError';
 import { ehAutorizacaoDeUso } from '@brasil-fiscal/core';
-import { TransmitResult, NFeEnvironment } from '@nfe/core/types';
+import { TransmitResult, TransmitOptions, NFeEnvironment } from '@nfe/core/types';
 import { SefazRejectError } from '@nfe/shared/errors/SefazRejectError';
 import { getAutorizacaoUrl, SefazEnvironment } from '@nfe/shared/constants/sefaz-urls';
 import { insertInfNFeSupl } from '@nfe/shared/helpers/nfce-qrcode';
@@ -53,12 +53,12 @@ export class TransmitNFeUseCase {
    *   `SefazComunicacaoError` com `chaveAcesso`, `xmlEnviado`, `etapa`,
    *   `definitivo`, `httpStatus?`, `cStat?` e `causa` (R16) — a SEFAZ pode ter
    *   autorizado: consulte a chave antes de qualquer reemissão;
-   * - falha ANTES do envio (validação, build, certificado, assinatura) mantém
+   * - falha ANTES do envio (validação, build, certificado, assinatura, `aoAssinar`) mantém
    *   o tipo de erro de origem, sem chave.
    * A lib nunca retorna `{ autorizada: false }` nesta versão — quem chama deve
    * tratar rejeição no `catch` e chamar `consultarProtocolo` antes de reemitir.
    */
-  async execute(nfe: NFeProps): Promise<TransmitResult> {
+  async execute(nfe: NFeProps, opcoes: TransmitOptions = {}): Promise<TransmitResult> {
     this.validateCreditoDebito(nfe);
     this.validateDevolucao(nfe);
     this.validateCRT(nfe);
@@ -92,6 +92,7 @@ export class TransmitNFeUseCase {
     // R16: a chave sai do XML assinado ANTES do envio — sem ela uma falha de
     // comunicacao seria irreconciliavel (a consulta e por chave).
     const chaveAcesso = extrairChaveAcessoAssinada(signedXml);
+    await opcoes.aoAssinar?.({ chaveAcesso, xmlEnviado: signedXml });
 
     const result = await enviarAutorizacao({
       transport,

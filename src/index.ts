@@ -13,6 +13,8 @@ export type {
   NFeConfig,
   NFeEnvironment,
   TransmitResult,
+  TransmitOptions,
+  TentativaDeEnvio,
   ConsultResult,
   AlertaSefaz
 } from './core/types';

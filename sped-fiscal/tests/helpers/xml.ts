@@ -72,6 +72,8 @@ export type ItemDeTeste = {
   vFCPSTRet?: number;
   vICMSDeson?: number;
   vIPI?: number;
+  /** IPI devolvido (grupo `impostoDevol`). */
+  vIPIDevol?: number;
   /** Inclui o grupo ICMSUFDest (DIFAL). */
   difal?: boolean;
 };
@@ -191,7 +193,11 @@ function det(item: ItemDeTeste, numero: number): string {
         '<vFCPUFDest>0.20</vFCPUFDest><vICMSUFDest>0.60</vICMSUFDest>' +
         '<vICMSUFRemet>0.00</vICMSUFRemet></ICMSUFDest>'
       : '') +
-    '</imposto></det>'
+    '</imposto>' +
+    (item.vIPIDevol !== undefined
+      ? `<impostoDevol><pDevol>100.00</pDevol><IPI><vIPIDevol>${dinheiro(item.vIPIDevol)}</vIPIDevol></IPI></impostoDevol>`
+      : '') +
+    '</det>'
   );
 }
 
@@ -210,7 +216,8 @@ export function montarNota(nota: NotaDeTeste): string {
       soma(itens, 'vOutro') +
       soma(itens, 'vICMSST') +
       soma(itens, 'vFCPST') +
-      soma(itens, 'vIPI') -
+      soma(itens, 'vIPI') +
+      soma(itens, 'vIPIDevol') -
       soma(itens, 'vICMSDeson');
   const pagamentos = nota.pagamentos ?? [{ tPag: '01' }];
   const dest = nota.dest === undefined ? (modelo === '65' ? null : CLIENTE) : nota.dest;
@@ -240,7 +247,7 @@ export function montarNota(nota: NotaDeTeste): string {
     `<vFCPSTRet>${dinheiro(soma(itens, 'vFCPSTRet'))}</vFCPSTRet>` +
     `<vProd>${dinheiro(soma(itens, 'vProd'))}</vProd><vFrete>${dinheiro(soma(itens, 'vFrete'))}</vFrete>` +
     `<vSeg>0.00</vSeg><vDesc>${dinheiro(soma(itens, 'vDesc'))}</vDesc><vII>0.00</vII>` +
-    `<vIPI>${dinheiro(soma(itens, 'vIPI'))}</vIPI><vIPIDevol>0.00</vIPIDevol>` +
+    `<vIPI>${dinheiro(soma(itens, 'vIPI'))}</vIPI><vIPIDevol>${dinheiro(soma(itens, 'vIPIDevol'))}</vIPIDevol>` +
     `<vPIS>${dinheiro(2 * itens.length)}</vPIS><vCOFINS>${dinheiro(8 * itens.length)}</vCOFINS>` +
     `<vOutro>${dinheiro(soma(itens, 'vOutro'))}</vOutro><vNF>${dinheiro(vNF)}</vNF>` +
     '</ICMSTot></total>' +

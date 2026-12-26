@@ -626,6 +626,16 @@ describe('DefaultXmlBuilder — grupos de item', () => {
       // vIPIDevol tem que aparecer somado no total.
       assert.ok(xml.includes('<vIPIDevol>5.00</vIPIDevol>'));
     });
+
+    it('deve somar o IPI devolvido no vNF (W16-10, rej. 610)', () => {
+      const vNF = (xml: string): number => Number(/<vNF>([\d.]+)<\/vNF>/.exec(xml)?.[1]);
+      const sem = vNF(validar(nfeCom({})));
+      const com = vNF(
+        validar(nfeCom({ impostoDevolvido: { percentualDevolvido: 100, valorIpiDevolvido: 5 } }))
+      );
+
+      assert.equal(com, sem + 5);
+    });
   });
 
   describe('reforma tributaria — IS e compra governamental', () => {

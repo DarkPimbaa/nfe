@@ -137,6 +137,55 @@ function useCase(transport: SefazTransport, modelo: '55' | '65' = '55'): Transmi
   });
 }
 
+describe('TransmitNFeUseCase — aoAssinar', () => {
+  for (const [modelo, chave] of [
+    ['55', CHAVE_55],
+    ['65', CHAVE_65]
+  ] as const) {
+    it(`entrega a chave e os bytes do modelo ${modelo} antes de enviar`, async () => {
+      const passos: string[] = [];
+      let registrado = '';
+      let envelope = '';
+      const transport: SefazTransport = {
+        send: async (req: SefazRequest): Promise<SefazResponse> => {
+          passos.push('envio');
+          envelope = req.xml;
+          throw new Error('read ECONNRESET');
+        }
+      };
+      await assert.rejects(
+        useCase(transport, modelo).execute(nfeProps(modelo), {
+          aoAssinar: async (tentativa): Promise<void> => {
+            await new Promise((r) => setTimeout(r, 5));
+            passos.push('registro');
+            assert.equal(tentativa.chaveAcesso, chave);
+            registrado = tentativa.xmlEnviado;
+          }
+        }),
+        SefazComunicacaoError
+      );
+      assert.deepEqual(passos, ['registro', 'envio']);
+      assert.equal(envelope, buildAutorizacaoEnvelope(registrado));
+    });
+  }
+
+  it('nada e enviado se o registro falha', async () => {
+    const capturado: Capturado = { envelope: '', chamadas: 0 };
+    const transport = falhaDepoisDoEnvio(capturado, async () => {
+      throw new Error('nao deveria enviar');
+    });
+    await assert.rejects(
+      useCase(transport).execute(nfeProps('55'), {
+        aoAssinar: async (): Promise<void> => {
+          throw new Error('banco fora do ar');
+        }
+      }),
+      /banco fora do ar/
+    );
+    assert.equal(capturado.chamadas, 0);
+  });
+});
+
 function soap(conteudo: string): string {
   return (
     '<soap12:Envelope xmlns:soap12="http://www.w3.org/2003/05/soap-envelope">' +
