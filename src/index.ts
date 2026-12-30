@@ -120,6 +120,8 @@ export { parseNFeCompra, NFeCompraError } from './infra/fiscal/nfe-compra-parser
 export type {
   NFeCompra,
   NFeCompraAdicao,
+  NFeCompraCombustivel,
+  NFeCompraOrigemCombustivel,
   NFeCompraDI,
   NFeCompraDestinatario,
   NFeCompraDuplicata,

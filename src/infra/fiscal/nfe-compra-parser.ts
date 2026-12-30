@@ -100,6 +100,30 @@ export type NFeCompraItemIcms = {
   /** Credito do Simples Nacional (CSOSN 101, 201 e 900). */
   readonly pCredSN: string | null;
   readonly vCredICMSSN: string | null;
+  /** Monofasico cobrado anteriormente (CST 61): quantidade, R$ por unidade e valor. */
+  readonly qBCMonoRet: string | null;
+  readonly adRemICMSRet: string | null;
+  readonly vICMSMonoRet: string | null;
+};
+
+/** Origem do combustivel (grupo `origComb`), como veio no XML. */
+export type NFeCompraOrigemCombustivel = {
+  /** 0 nacional, 1 importado. */
+  readonly indImport: string;
+  /** Codigo IBGE da UF de origem. */
+  readonly cUFOrig: string;
+  readonly pOrig: string;
+};
+
+/** Grupo `comb`: percentual ausente vira null, nunca zero. */
+export type NFeCompraCombustivel = {
+  readonly cProdANP: string;
+  readonly descANP: string | null;
+  readonly pGLP: string | null;
+  readonly pGNn: string | null;
+  readonly pGNi: string | null;
+  readonly UFCons: string | null;
+  readonly origens: readonly NFeCompraOrigemCombustivel[];
 };
 
 export type NFeCompraItemPisCofins = {
@@ -180,6 +204,8 @@ export type NFeCompraItem = {
   readonly cofins: NFeCompraItemPisCofins;
   readonly ipi: NFeCompraItemIpi | null;
   readonly dis: readonly NFeCompraDI[];
+  /** null quando o item nao traz o grupo `comb`. */
+  readonly combustivel: NFeCompraCombustivel | null;
 };
 
 export type NFeCompraTotais = {
@@ -589,12 +615,35 @@ function parseItem(det: string, numero: number): NFeCompraItem {
       vICMSDeson: xmlTag(icmsInner, 'vICMSDeson'),
       motDesICMS: xmlTag(icmsInner, 'motDesICMS'),
       pCredSN: xmlTag(icmsInner, 'pCredSN'),
-      vCredICMSSN: xmlTag(icmsInner, 'vCredICMSSN')
+      vCredICMSSN: xmlTag(icmsInner, 'vCredICMSSN'),
+      qBCMonoRet: xmlTag(icmsInner, 'qBCMonoRet'),
+      adRemICMSRet: xmlTag(icmsInner, 'adRemICMSRet'),
+      vICMSMonoRet: xmlTag(icmsInner, 'vICMSMonoRet')
     },
     pis: parsePisCofins(pisBlock, 'PIS'),
     cofins: parsePisCofins(cofinsBlock, 'COFINS'),
     ipi: parseIpi(ipiBlock),
-    dis: parseDIs(prod)
+    dis: parseDIs(prod),
+    combustivel: parseCombustivel(prod)
+  };
+}
+
+function parseCombustivel(prod: string): NFeCompraCombustivel | null {
+  const comb = extractBlock(prod, 'comb');
+  const cProdANP = xmlTag(comb, 'cProdANP');
+  if (!cProdANP) return null;
+  return {
+    cProdANP,
+    descANP: xmlTag(comb, 'descANP'),
+    pGLP: xmlTag(comb, 'pGLP'),
+    pGNn: xmlTag(comb, 'pGNn'),
+    pGNi: xmlTag(comb, 'pGNi'),
+    UFCons: xmlTag(comb, 'UFCons'),
+    origens: [...comb.matchAll(/<origComb>([\s\S]*?)<\/origComb>/g)].map(([, o]) => ({
+      indImport: xmlTag(o, 'indImport') ?? '',
+      cUFOrig: xmlTag(o, 'cUFOrig') ?? '',
+      pOrig: xmlTag(o, 'pOrig') ?? ''
+    }))
   };
 }
 

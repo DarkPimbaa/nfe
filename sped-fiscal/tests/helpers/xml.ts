@@ -74,6 +74,8 @@ export type ItemDeTeste = {
   vIPI?: number;
   /** IPI devolvido (grupo `impostoDevol`). */
   vIPIDevol?: number;
+  /** ICMS61: monofasico cobrado anteriormente (quantidade, R$ por unidade, valor em centavos). */
+  mono?: { q: string; adRem: string; v: number };
   /** Inclui o grupo ICMSUFDest (DIFAL). */
   difal?: boolean;
 };
@@ -161,6 +163,11 @@ function icms(item: ItemDeTeste): string {
     valor('vICMSST', item.vICMSST) +
     valor('vFCPST', item.vFCPST) +
     valor('vFCPSTRet', item.vFCPSTRet) +
+    (item.mono
+      ? tag('qBCMonoRet', item.mono.q) +
+        tag('adRemICMSRet', item.mono.adRem) +
+        valor('vICMSMonoRet', item.mono.v)
+      : '') +
     `</${grupo}></ICMS>`
   );
 }

@@ -100,7 +100,7 @@ describe('matriz de credito do ICMS das entradas', () => {
   });
 
   it('fica fora da matriz: importacao, industrializacao e CFOP desconhecido', () => {
-    for (const cfopEntrada of ['3102', '3556', '1101', '2101', '1401', '1405', '1653', '2152']) {
+    for (const cfopEntrada of ['3102', '3556', '1101', '2101', '1401', '1405', '1113', '2152']) {
       const d = decidirCreditoDeIcms(fatos({ cfopEntrada }));
       assert.equal(d.resultado, 'fora_da_matriz', cfopEntrada);
       assert.equal(d.tributacaoDoDeclarante, null);

@@ -1037,7 +1037,7 @@ describe('devolucao de venda emitida pela propria loja (tpNF 0, CFOP 1.202/2.202
       assert.equal(r.arquivo, null);
       assert.deepEqual(codigos(r), ['ITEM_FORA_DA_MATRIZ_DE_CREDITO'], `CST ${item.cst}`);
       assert.match(r.bloqueantes[0].mensagem, /Item 1: devolucao de venda \(CFOP 1202\)/);
-      assert.match(r.bloqueantes[0].fonte ?? '', /Matriz de credito versao 2026\.12\.21-2/);
+      assert.match(r.bloqueantes[0].fonte ?? '', /Matriz de credito versao 2026\.12\.29-3/);
     }
   });
 

@@ -20,9 +20,14 @@
  * mercadoria tributada (C170 campo 10, exemplo 1) foi confirmado no Guia; os
  * demais CST dessas linhas NAO foram, e nao alteram o imposto.
  *
+ * Monofasico cobrado anteriormente (CST 61, gas de cozinha) e vasilhame
+ * (parecer do consultor fiscal de 29/12/2026): Nota Orientativa EFD 01/2023
+ * v1.5 (base, aliquota e imposto zerados na entrada) e Convenio ICMS 199/2022,
+ * clausula 17 (sem credito). O CST 02, 15 e 53 segue fora da matriz.
+ *
  * Toda mudanca de linha exige nova versao.
  */
-export const VERSAO_MATRIZ_CREDITO = '2026.12.21-2';
+export const VERSAO_MATRIZ_CREDITO = '2026.12.29-3';
 
 export type LinhaDaMatriz =
   | 'REVENDA_TRIBUTADA'
@@ -35,6 +40,9 @@ export type LinhaDaMatriz =
   | 'ST_SEM_IMPOSTO_RETIDO_NO_XML'
   | 'USO_E_CONSUMO'
   | 'ATIVO_IMOBILIZADO'
+  | 'MONOFASICO_COBRADO_ANTES'
+  | 'COMBUSTIVEL_SEM_CST_MONOFASICO'
+  | 'VASILHAME'
   | 'DECLARANTE_DO_SIMPLES'
   | 'FORA_DA_MATRIZ';
 
@@ -71,9 +79,15 @@ const CFOP_BONIFICACAO = ['1910', '2910'];
 const CFOP_BONIFICACAO_OU_OUTRAS = [...CFOP_BONIFICACAO, '1949', '2949'];
 const CFOP_USO_E_CONSUMO = ['1556', '2556', '1407', '2407'];
 const CFOP_ATIVO = ['1551', '2551', '1406', '2406'];
-const CFOP_DEVOLUCAO_DE_VENDA = ['1202', '2202'];
+/** 1.661 e 1.662: combustivel vendido para comercializacao e para consumidor. */
+const CFOP_DEVOLUCAO_DE_VENDA = ['1202', '2202', '1661', '1662'];
+/** Compra de combustivel: para comercializacao e para consumo. */
+const CFOP_COMBUSTIVEL_REVENDA = ['1652', '2652'];
+const CFOP_COMBUSTIVEL_CONSUMO = ['1653', '2653'];
+/** Entrada e retorno de vasilhame ou sacaria. */
+const CFOP_VASILHAME = ['1920', '2920', '1921', '2921'];
 
-/** O CFOP e de devolucao de venda de mercadoria de terceiros (1.202 ou 2.202)? */
+/** O CFOP e de devolucao de venda de mercadoria de terceiros? */
 export function ehCfopDeDevolucaoDeVenda(cfop: string): boolean {
   return CFOP_DEVOLUCAO_DE_VENDA.includes(cfop);
 }
@@ -86,6 +100,9 @@ export function ehCfopDeDevolucaoDeVenda(cfop: string): boolean {
 export function ehCompraParaUsoOuAtivo(cfop: string): boolean {
   return [...CFOP_USO_E_CONSUMO, ...CFOP_ATIVO].includes(cfop);
 }
+
+/** ICMS monofasico cobrado anteriormente. */
+export const CST_MONOFASICO_COBRADO_ANTES = '61';
 
 const CST_TRIBUTADO = ['00', '20'];
 const CST_SEM_TRIBUTACAO = ['40', '41', '50', '51', '90'];
@@ -129,6 +146,7 @@ function tributacaoSemCredito(
   if (comST) return TRIBUTACAO_DE_ENTRADA_COM_ST;
   if (fatos.csosn !== null) return TRIBUTACAO_DE_ENTRADA_DO_SIMPLES;
   if (fatos.cst === null) return null;
+  if (fatos.cst === CST_MONOFASICO_COBRADO_ANTES) return fatos.cst;
   if (CST_TRIBUTADO.includes(fatos.cst)) return TRIBUTACAO_DE_ENTRADA_SEM_CREDITO;
   return CST_SEM_TRIBUTACAO.includes(fatos.cst) ? fatos.cst : null;
 }
@@ -194,7 +212,10 @@ export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCred
     ...CFOP_BONIFICACAO_OU_OUTRAS,
     ...CFOP_DEVOLUCAO_DE_VENDA,
     ...CFOP_USO_E_CONSUMO,
-    ...CFOP_ATIVO
+    ...CFOP_ATIVO,
+    ...CFOP_COMBUSTIVEL_REVENDA,
+    ...CFOP_COMBUSTIVEL_CONSUMO,
+    ...CFOP_VASILHAME
   ].includes(cfopEntrada);
   if (!conhecido) {
     return fora(`CFOP de entrada ${cfopEntrada} nao esta na matriz de credito`);
@@ -205,6 +226,60 @@ export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCred
 
   const comST = temSubstituicaoTributaria(fatos);
   const semCredito = tributacaoSemCredito(fatos, comST);
+  const monofasico = cst === CST_MONOFASICO_COBRADO_ANTES;
+
+  if (CFOP_VASILHAME.includes(cfopEntrada) && semCredito !== null) {
+    return decisao(
+      'VASILHAME',
+      'nao_credita',
+      `Entrada ou retorno de vasilhame (CFOP ${cfopEntrada}): sem credito`,
+      fatos.vICMSCentavos > 0,
+      semCredito
+    );
+  }
+
+  const deRevenda = CFOP_COMBUSTIVEL_REVENDA.includes(cfopEntrada);
+  if (deRevenda || CFOP_COMBUSTIVEL_CONSUMO.includes(cfopEntrada)) {
+    // Compra para consumo nao credita em caso nenhum: o cadastro do produto (o
+    // mesmo botijao que a loja revende) nao muda isso, como na 1.556.
+    if (semCredito === null || (deRevenda && tipoItem !== '00')) {
+      return fora(
+        `Compra de combustivel (CFOP ${cfopEntrada}) com CST ${cst ?? csosn} e tipo de item ` +
+          `${tipoItem} nao esta na matriz de credito`
+      );
+    }
+    // O fornecedor usou outro CST (60, 00, CSOSN 500): a SEFAZ autoriza e a nota
+    // tem de ser escriturada. Nunca credita, e o contador confere.
+    if (!monofasico) {
+      return decisao(
+        'COMBUSTIVEL_SEM_CST_MONOFASICO',
+        'nao_credita',
+        `Combustivel (CFOP ${cfopEntrada}) com CST ${cst ?? csosn} em vez do 61: sem credito; ` +
+          'confira a nota do fornecedor',
+        true,
+        semCredito
+      );
+    }
+    return decisao(
+      'MONOFASICO_COBRADO_ANTES',
+      'nao_credita',
+      'ICMS monofasico cobrado anteriormente: sem credito',
+      false,
+      cst
+    );
+  }
+  const outraCompra = [
+    ...CFOP_REVENDA,
+    ...CFOP_REVENDA_COM_ST,
+    ...CFOP_USO_E_CONSUMO,
+    ...CFOP_ATIVO
+  ];
+  if (monofasico && outraCompra.includes(cfopEntrada)) {
+    return fora(
+      `CST 61 com CFOP ${cfopEntrada}: a compra de combustivel usa o CFOP ${cfopEntrada[0]}652 ` +
+        `(para revenda) ou ${cfopEntrada[0]}653 (para uso)`
+    );
+  }
 
   if (CFOP_USO_E_CONSUMO.includes(cfopEntrada) && semCredito !== null) {
     return decisao(
@@ -284,7 +359,7 @@ export function decidirCreditoDeIcms(fatos: FatosDoItemDeEntrada): DecisaoDeCred
       'DEVOLUCAO_DE_VENDA',
       'nao_credita',
       `Devolucao de venda (CFOP ${cfopEntrada}): sem credito nesta versao`,
-      true,
+      !monofasico,
       tributacaoDoFornecedor
     );
   }

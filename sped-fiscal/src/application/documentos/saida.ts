@@ -3,6 +3,7 @@ import { Pendencias } from '@sped/application/Pendencias';
 import { CadastroDeParticipantes } from '@sped/application/participantes';
 import { EmitenteProps } from '@sped/domain/entrada';
 import {
+  CST_MONOFASICO_COBRADO_ANTES,
   VERSAO_MATRIZ_CREDITO,
   decidirCreditoDeIcms,
   decidirEntradaDoSimples,
@@ -23,7 +24,17 @@ import { conferirReducaoDasLinhas, reducaoDoItem } from './reducao';
 import { DocumentoEscriturado } from './tipos';
 
 /** Tributacoes (2 digitos) que o gerador sabe escriturar na saida. */
-const CST_DE_SAIDA_ACEITOS = ['00', '20', '40', '41', '50', '51', '60', '90'];
+const CST_DE_SAIDA_ACEITOS = [
+  '00',
+  '20',
+  '40',
+  '41',
+  '50',
+  '51',
+  '60',
+  CST_MONOFASICO_COBRADO_ANTES,
+  '90'
+];
 const CST_COM_ST = ['10', '30', '70'];
 
 /** C191 (Guia 3.2.4, p. 108-109): CST que admitem cada campo. */
@@ -39,7 +50,7 @@ const CSOSN_DE_SAIDA_ACEITOS = ['101', '102', '103', '300', '400', '500'];
 const CSOSN_COM_ST = ['201', '202', '203'];
 
 /** Devolucao de venda na loja do Simples: sem credito, com ou sem ST. */
-const CFOP_DEVOLUCAO_NO_SIMPLES = ['1202', '2202', '1411', '2411'];
+const CFOP_DEVOLUCAO_NO_SIMPLES = ['1202', '2202', '1411', '2411', '1661', '1662'];
 
 /**
  * A nota de emissao propria nao tem vinculo com a ficha do item (nao ha C170).
@@ -76,6 +87,15 @@ function bloquear(
 function cstDaLinha(item: ItemDaNota): string {
   const icms = item.impostos.icms;
   return icms.csosn ?? `${icms.origem}${icms.cst ?? ''}`;
+}
+
+/**
+ * Item sem CSOSN na nota da loja do Simples. O monofasico cobrado antes usa CST
+ * em qualquer regime (NT 2023.001 v1.60, N12-20): nao e nota de outro regime.
+ */
+function semCodigoDoSimples(item: ItemDaNota): boolean {
+  const { cst, csosn } = item.impostos.icms;
+  return csosn === null && cst !== CST_MONOFASICO_COBRADO_ANTES;
 }
 
 function ehDevolucaoAceita(ctx: ContextoDaSaida, cfop: string): boolean {
@@ -118,7 +138,7 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: 
         nota,
         'NOTA_PROPRIA_DE_ENTRADA',
         'Nota de emissao propria com tpNF de entrada so e escriturada quando e devolucao de ' +
-          'venda (NF-e 55 com todos os itens no CFOP 1202 ou 2202)' +
+          'venda (NF-e 55 com todos os itens no CFOP 1202 ou 2202; no gas de cozinha, 1661 ou 1662)' +
           (fora.length > 0
             ? `; fora disso: ${fora.map((i) => `item ${i.numero} com CFOP ${i.cfop}`).join(', ')}`
             : `; modelo ${nota.modelo}`)
@@ -158,7 +178,7 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: 
   }
   if (ctx.emitente.crt === '1') {
     const outroCrt = nota.regimeEmitente !== null && nota.regimeEmitente !== '1';
-    if (outroCrt || nota.itens.some((i) => i.impostos.icms.csosn === null)) {
+    if (outroCrt || nota.itens.some((i) => semCodigoDoSimples(i))) {
       bloquear(
         ctx,
         nota,
@@ -236,6 +256,24 @@ function validarOperacao(ctx: ContextoDaSaida, nota: NotaFiscalLida, devolucao: 
       );
     }
     if (cst === null || CST_COM_ST.includes(cst)) continue;
+    const icms = item.impostos.icms;
+    if (
+      cst === CST_MONOFASICO_COBRADO_ANTES &&
+      icms.vBCCentavos +
+        icms.vICMSCentavos +
+        icms.vFCPCentavos +
+        icms.vICMSSTCentavos +
+        icms.vFCPSTCentavos >
+        0
+    ) {
+      bloquear(
+        ctx,
+        nota,
+        'MONOFASICO_COM_ICMS_DESTACADO',
+        `Item ${item.numero} com CST 61 (ICMS cobrado anteriormente) e ICMS proprio ou ST destacado`,
+        'Nota Orientativa EFD ICMS/IPI 01/2023 v1.5: base, aliquota e imposto zerados no C190'
+      );
+    }
     if (!CST_DE_SAIDA_ACEITOS.includes(cst)) {
       bloquear(
         ctx,

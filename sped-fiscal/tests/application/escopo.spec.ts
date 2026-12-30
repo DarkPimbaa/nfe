@@ -138,7 +138,7 @@ describe('recusa em vez de arquivo marcado', () => {
       ['FINALIDADE_FORA_DO_ESCOPO', venda(6, [TRIBUTADO], { finNFe: '2' })],
       ['NOTA_PROPRIA_DE_ENTRADA', venda(7, [{ ...TRIBUTADO, cfop: '5102' }], { tpNF: '0' })],
       ['ICMS_DESONERADO_SEM_REGRA', venda(8, [{ ...ISENTO, vICMSDeson: 300 }])],
-      ['CST_SEM_REGRA_NA_SAIDA', venda(9, [{ ...ISENTO, cst: '61' }])],
+      ['CST_SEM_REGRA_NA_SAIDA', venda(9, [{ ...ISENTO, cst: '02' }])],
       ['CFOP_INVALIDO_NA_SAIDA', cupom(10, [{ ...TRIBUTADO, cfop: '6102' }])],
       ['FCP_INCOMPATIVEL_COM_O_CST', cupom(11, [{ ...ISENTO, vFCP: 10 }])]
     ];

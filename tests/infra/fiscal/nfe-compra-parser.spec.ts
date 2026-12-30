@@ -270,3 +270,59 @@ describe('parseNFeCompra', () => {
     assert.equal(compra.pagamentos[1].cnpjInstituicao, '55666777000105');
   });
 });
+
+describe('parseNFeCompra: gas de cozinha (grupo comb e ICMS61)', () => {
+  const comb = (extra: string): string =>
+    '<comb><cProdANP>210203001</cProdANP><descANP>GLP</descANP>' +
+    extra +
+    '<UFCons>AL</UFCons></comb>';
+  const comGrupo = (grupo: string): string =>
+    SAMPLE_NFE_COMPRA_XML.replace('</prod>', grupo + '</prod>');
+
+  it('le a composicao e as origens exatamente como no XML', () => {
+    const [item, outro] = parseNFeCompra(
+      comGrupo(
+        comb(
+          '<pGLP>70.0000</pGLP><pGNn>20.0000</pGNn><pGNi>10.0000</pGNi>' +
+            '<origComb><indImport>0</indImport><cUFOrig>33</cUFOrig><pOrig>60.0000</pOrig></origComb>' +
+            '<origComb><indImport>1</indImport><cUFOrig>33</cUFOrig><pOrig>100.0000</pOrig></origComb>'
+        )
+      )
+    ).itens;
+    assert.deepEqual(item.combustivel, {
+      cProdANP: '210203001',
+      descANP: 'GLP',
+      pGLP: '70.0000',
+      pGNn: '20.0000',
+      pGNi: '10.0000',
+      UFCons: 'AL',
+      origens: [
+        { indImport: '0', cUFOrig: '33', pOrig: '60.0000' },
+        { indImport: '1', cUFOrig: '33', pOrig: '100.0000' }
+      ]
+    });
+    assert.equal(outro.combustivel, null);
+  });
+
+  it('percentual ausente vira null, nunca zero', () => {
+    const [item] = parseNFeCompra(comGrupo(comb(''))).itens;
+    assert.equal(item.combustivel?.pGLP, null);
+    assert.deepEqual(item.combustivel?.origens, []);
+  });
+
+  it('le o ICMS cobrado anteriormente', () => {
+    const grupo =
+      '<ICMS61><orig>0</orig><CST>61</CST><qBCMonoRet>1300.0000</qBCMonoRet>' +
+      '<adRemICMSRet>1.4700</adRemICMSRet><vICMSMonoRet>1911.00</vICMSMonoRet></ICMS61>';
+    const xml = SAMPLE_NFE_COMPRA_XML.replace(
+      /<ICMS>[\s\S]*?<\/ICMS>/,
+      '<ICMS>' + grupo + '</ICMS>'
+    );
+    const [item] = parseNFeCompra(xml).itens;
+    assert.equal(item.cst, '61');
+    assert.equal(item.icms.qBCMonoRet, '1300.0000');
+    assert.equal(item.icms.adRemICMSRet, '1.4700');
+    assert.equal(item.icms.vICMSMonoRet, '1911.00');
+    assert.equal(item.icms.vICMS, null);
+  });
+});
